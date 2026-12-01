@@ -16,10 +16,18 @@
       <h1>记账本</h1>
       <p class="subtitle">记录保存在本机浏览器 · 金额按“分”精确计算</p>
     </div>
-    <div class="total-card" aria-live="polite">
-      <span class="total-label">合计支出</span>
-      <span class="total-value"><span class="currency">¥</span><span id="total-amount">0.00</span></span>
-      <span class="total-count" id="total-count">0 笔</span>
+    <div class="header-side">
+      <button
+        class="btn-settings"
+        id="settings-open"
+        type="button"
+        aria-haspopup="dialog"
+        aria-controls="settings-dialog">分类设置</button>
+      <div class="total-card" aria-live="polite">
+        <span class="total-label">合计支出</span>
+        <span class="total-value"><span class="currency">¥</span><span id="total-amount">0.00</span></span>
+        <span class="total-count" id="total-count">0 笔</span>
+      </div>
     </div>
   </header>
 
@@ -52,7 +60,7 @@
         <div class="field-row">
           <div class="field">
             <label for="category">类别</label>
-            <select id="category" name="category">
+            <select id="category" name="category" aria-describedby="category-field-error">
               <option value="餐饮">餐饮</option>
               <option value="交通">交通</option>
               <option value="购物">购物</option>
@@ -60,6 +68,7 @@
               <option value="娱乐">娱乐</option>
               <option value="其他">其他</option>
             </select>
+            <p class="field-error" id="category-field-error" role="alert" hidden></p>
           </div>
           <div class="field">
             <label for="date">日期</label>
@@ -70,7 +79,8 @@
 
         <div class="field">
           <label for="note">备注</label>
-          <input id="note" name="note" type="text" maxlength="80" autocomplete="off" placeholder="可选，例如：午饭">
+          <input id="note" name="note" type="text" maxlength="80" autocomplete="off" placeholder="可选，例如：午饭" aria-describedby="note-error">
+          <p class="field-error" id="note-error" role="alert" hidden></p>
         </div>
 
         <button class="btn-primary" type="submit">添加记录</button>
@@ -86,7 +96,13 @@
     <section class="card list-card" aria-labelledby="list-title">
       <div class="list-header">
         <h2 id="list-title">明细</h2>
-        <span class="list-count" id="list-count"></span>
+        <div class="list-tools">
+          <label class="visually-hidden" for="filter-category">按分类筛选</label>
+          <select id="filter-category" class="filter-select">
+            <option value="">全部类别</option>
+          </select>
+          <span class="list-count" id="list-count"></span>
+        </div>
       </div>
       <ul class="entry-list" id="entry-list"></ul>
       <p class="empty-state" id="empty-state">还没有记录，先记一笔吧。</p>
@@ -96,6 +112,40 @@
   <footer class="app-footer">
     <span>数据仅保存在本机浏览器（localStorage），不会上传。</span>
   </footer>
+</div>
+
+<div class="modal-backdrop" id="settings-backdrop" hidden>
+  <section
+    class="modal"
+    id="settings-dialog"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="settings-title"
+    aria-describedby="settings-hint">
+    <header class="modal-header">
+      <div>
+        <h2 id="settings-title">分类管理</h2>
+        <p class="modal-hint" id="settings-hint">名称 1–12 个字符，最多 50 个分类，不能重名；有记录使用的分类不能删除。</p>
+      </div>
+      <button class="modal-close" id="settings-close" type="button" aria-label="关闭分类管理">×</button>
+    </header>
+
+    <form class="category-add" id="category-add-form" novalidate>
+      <div class="category-add-row">
+        <input
+          id="new-category"
+          type="text"
+          autocomplete="off"
+          placeholder="新分类名称（1–12 个字符）"
+          aria-label="新分类名称"
+          aria-describedby="category-error">
+        <button class="btn-secondary" type="submit">添加分类</button>
+      </div>
+      <p class="field-error" id="category-error" role="alert" hidden></p>
+    </form>
+
+    <ul class="category-list" id="category-list"></ul>
+  </section>
 </div>
 
 <div class="toast" id="toast" role="status" aria-live="polite" hidden>

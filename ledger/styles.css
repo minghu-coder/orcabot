@@ -584,6 +584,264 @@ select[aria-invalid="true"]:focus {
   text-align: center;
 }
 
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* ---------- 设置入口与分类管理 ---------- */
+
+.header-side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 10px;
+}
+
+.btn-settings {
+  padding: 8px 14px;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.78rem;
+  letter-spacing: 0.06em;
+  cursor: pointer;
+  transition: color 0.15s ease, background 0.15s ease, border-color 0.15s ease;
+}
+
+.btn-settings:hover {
+  background: var(--surface-hover);
+  border-color: rgba(76, 154, 255, 0.45);
+  color: var(--text);
+}
+
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: clamp(12px, 3vw, 28px);
+  overflow-y: auto;
+  background: rgba(4, 7, 11, 0.72);
+  backdrop-filter: blur(3px);
+}
+
+.modal {
+  width: min(100%, 520px);
+  max-height: calc(100dvh - 2 * clamp(12px, 3vw, 28px));
+  overflow-y: auto;
+  padding: clamp(16px, 2.6vw, 22px);
+  background: linear-gradient(180deg, var(--panel-top) 0%, var(--panel-bottom) 100%);
+  border: 1px solid var(--border-strong);
+  border-radius: 18px;
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.6);
+  animation: modal-in 0.18s ease-out;
+}
+
+.modal-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.modal-header h2 {
+  margin: 0 0 5px;
+  font-size: 1rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+}
+
+.modal-hint {
+  margin: 0;
+  color: var(--faint);
+  font-size: 0.74rem;
+  line-height: 1.55;
+}
+
+.modal-close {
+  flex: none;
+  padding: 0 5px;
+  background: transparent;
+  border: 0;
+  color: var(--muted);
+  font-size: 1.3rem;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0.75;
+}
+
+.modal-close:hover {
+  opacity: 1;
+  color: var(--text);
+}
+
+.category-add {
+  margin-bottom: 14px;
+}
+
+.category-add-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 10px;
+}
+
+.btn-secondary {
+  padding: 10px 14px;
+  background: rgba(76, 154, 255, 0.14);
+  border: 1px solid rgba(76, 154, 255, 0.35);
+  border-radius: 11px;
+  color: #9cc6ff;
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.btn-secondary:hover {
+  background: rgba(76, 154, 255, 0.22);
+  border-color: rgba(76, 154, 255, 0.55);
+}
+
+.category-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 46vh;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.category-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px 10px;
+  padding: 9px 11px;
+  background: var(--surface);
+  border: 1px solid rgba(255, 255, 255, 0.05);
+  border-radius: 12px;
+}
+
+.category-row-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.category-name {
+  overflow-wrap: anywhere;
+  font-size: 0.84rem;
+}
+
+.category-usage {
+  color: var(--faint);
+  font-size: 0.72rem;
+}
+
+.category-badge {
+  padding: 1px 6px;
+  border: 1px solid rgba(76, 154, 255, 0.32);
+  border-radius: 999px;
+  color: #9cc6ff;
+  font-size: 0.64rem;
+  letter-spacing: 0.05em;
+}
+
+.category-row-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.category-rename,
+.category-delete,
+.category-save,
+.category-cancel {
+  padding: 5px 9px;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.72rem;
+  cursor: pointer;
+  transition: color 0.15s ease, background 0.15s ease, border-color 0.15s ease;
+}
+
+.category-rename:hover,
+.category-save:hover {
+  background: rgba(76, 154, 255, 0.1);
+  border-color: rgba(76, 154, 255, 0.28);
+  color: #9cc6ff;
+}
+
+.category-delete:hover {
+  background: rgba(255, 107, 107, 0.1);
+  border-color: rgba(255, 107, 107, 0.26);
+  color: #ff9c9c;
+}
+
+.category-cancel:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.rename-input {
+  flex: 1 1 120px;
+  max-width: 190px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  font-size: 0.82rem;
+}
+
+.category-row-error {
+  grid-column: 1 / -1;
+  margin-top: 0;
+}
+
+/* ---------- 明细筛选 ---------- */
+
+.list-tools {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.filter-select {
+  width: auto;
+  min-width: 118px;
+  padding: 6px 10px;
+  border-radius: 9px;
+  font-size: 0.76rem;
+}
+
+.btn-settings:focus-visible,
+.btn-secondary:focus-visible,
+.modal-close:focus-visible,
+.category-row-actions button:focus-visible,
+.filter-select:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 @keyframes toast-in {
   from {
     opacity: 0;
@@ -592,6 +850,17 @@ select[aria-invalid="true"]:focus {
   to {
     opacity: 1;
     transform: translate(-50%, 0);
+  }
+}
+
+@keyframes modal-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
   }
 }
 
@@ -615,6 +884,15 @@ select[aria-invalid="true"]:focus {
     align-items: stretch;
   }
 
+  .header-side {
+    width: 100%;
+    align-items: stretch;
+  }
+
+  .btn-settings {
+    align-self: flex-start;
+  }
+
   .total-card {
     width: 100%;
   }
@@ -623,6 +901,31 @@ select[aria-invalid="true"]:focus {
 @media (max-width: 420px) {
   .field-row {
     grid-template-columns: 1fr;
+  }
+
+  .list-header {
+    flex-wrap: wrap;
+  }
+
+  .list-tools {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .category-add-row {
+    grid-template-columns: 1fr;
+  }
+
+  .category-row {
+    grid-template-columns: 1fr;
+  }
+
+  .category-row-actions {
+    justify-content: flex-end;
+  }
+
+  .rename-input {
+    max-width: none;
   }
 }
 

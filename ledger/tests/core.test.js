@@ -288,3 +288,300 @@ test('日期与格式化工具', () => {
   assert.equal(Core.formatCents(0), '0.00');
   assert.equal(Core.formatCents(NaN), '0.00');
 });
+
+test('#8 新增分类：空、超长、重名被拒，合法名称规范化后写入', () => {
+  const base = Core.DEFAULT_CATEGORIES.slice();
+
+  ['', '   ', '　　', null, undefined, 123].forEach((raw) => {
+    const result = Core.addCategory(base, raw);
+    assert.equal(result.ok, false, '输入 ' + String(raw) + ' 应被拒绝');
+    assert.equal(result.error, 'empty');
+    assert.deepEqual(result.categories, base);
+  });
+
+  const tooLong = Core.addCategory(base, '一'.repeat(13));
+  assert.equal(tooLong.ok, false);
+  assert.equal(tooLong.error, 'too-long');
+  assert.deepEqual(tooLong.categories, base);
+
+  const maxLength = Core.addCategory(base, '一'.repeat(12));
+  assert.equal(maxLength.ok, true);
+  assert.equal(maxLength.name, '一'.repeat(12));
+
+  const duplicate = Core.addCategory(base, ' 餐饮 ');
+  assert.equal(duplicate.ok, false);
+  assert.equal(duplicate.error, 'duplicate');
+
+  const fullWidthDuplicate = Core.addCategory(base, '餐　饮');
+  assert.equal(fullWidthDuplicate.ok, false);
+  assert.equal(fullWidthDuplicate.error, 'duplicate');
+
+  const valid = Core.addCategory(base, '  宠物　零食 ');
+  assert.equal(valid.ok, true);
+  assert.equal(valid.name, '宠物 零食');
+  assert.equal(base.length, 6, '原分类列表不被修改');
+});
+
+test('#8 改名分类：历史记录与统计同步，重名被拒', () => {
+  const categories = Core.DEFAULT_CATEGORIES.slice();
+  const entries = [
+    entry(1000, '餐饮', { id: 'a' }),
+    entry(500, '餐饮', { id: 'b' }),
+    entry(1250, '交通', { id: 'c' })
+  ];
+
+  const rename = Core.renameCategory(categories, '餐饮', '吃饭');
+  assert.equal(rename.ok, true);
+  assert.equal(rename.renamed, true);
+  assert.equal(rename.name, '吃饭');
+  assert.deepEqual(rename.categories.slice(0, 2), ['吃饭', '交通']);
+
+  const updated = Core.renameCategoryInEntries(entries, rename.previous, rename.name);
+  assert.equal(updated[0].category, '吃饭');
+  assert.equal(updated[1].category, '吃饭');
+  assert.equal(updated[2].category, '交通');
+  assert.equal(entries[0].category, '餐饮', '原记录不被修改');
+
+  const summary = Core.summarizeByCategory(updated, rename.categories);
+  assert.deepEqual(
+    summary.rows.map((row) => [row.category, row.amount, row.count]),
+    [
+      ['吃饭', 1500, 2],
+      ['交通', 1250, 1]
+    ]
+  );
+
+  const duplicate = Core.renameCategory(rename.categories, '吃饭', ' 交通 ');
+  assert.equal(duplicate.ok, false);
+  assert.equal(duplicate.error, 'duplicate');
+  assert.deepEqual(duplicate.categories, rename.categories);
+
+  const self = Core.renameCategory(rename.categories, '吃饭', ' 吃饭 ');
+  assert.equal(self.ok, true);
+  assert.equal(self.renamed, false);
+  assert.deepEqual(self.categories, rename.categories);
+
+  const missing = Core.renameCategory(rename.categories, '不存在', '新名称');
+  assert.equal(missing.ok, false);
+  assert.equal(missing.error, 'missing');
+});
+
+test('#8 删除分类：使用中被拒，未使用时成功', () => {
+  const categories = ['餐饮', '交通', '自定义'];
+  const entries = [entry(1000, '自定义', { id: 'a' }), entry(100, '自定义', { id: 'b' })];
+
+  const blocked = Core.removeCategory(categories, '自定义', entries);
+  assert.equal(blocked.ok, false);
+  assert.equal(blocked.error, 'in-use');
+  assert.equal(blocked.usage, 2);
+  assert.deepEqual(blocked.categories, categories);
+
+  const removed = Core.removeCategory(categories, '交通', entries);
+  assert.equal(removed.ok, true);
+  assert.deepEqual(removed.categories, ['餐饮', '自定义']);
+
+  const last = Core.removeCategory(['餐饮'], '餐饮', []);
+  assert.equal(last.ok, false);
+  assert.equal(last.error, 'last');
+
+  const missing = Core.removeCategory(categories, '不存在', entries);
+  assert.equal(missing.ok, false);
+  assert.equal(missing.error, 'missing');
+
+  assert.equal(Core.countEntriesUsingCategory(entries, '自定义'), 2);
+  assert.equal(Core.countEntriesUsingCategory(entries, '不存在'), 0);
+});
+
+test('#8 分类配置持久化往返并带版本号', () => {
+  const storage = makeStorage();
+  const categories = ['餐饮', '交通', '宠物', '其他'];
+  assert.equal(Core.saveCategories(storage, categories, '其他'), true);
+
+  const raw = JSON.parse(storage.getItem(Core.CATEGORY_STORAGE_KEY));
+  assert.deepEqual(raw, { version: 1, categories: categories, default: '其他' });
+
+  const loaded = Core.loadCategories(storage);
+  assert.equal(loaded.issue, null);
+  assert.deepEqual(loaded.categories, categories);
+  assert.equal(loaded.defaultCategory, '其他');
+
+  // 重复加载结果一致，不会反复改写
+  const again = Core.loadCategories(storage);
+  assert.deepEqual(again, loaded);
+  assert.deepEqual(JSON.parse(storage.getItem(Core.CATEGORY_STORAGE_KEY)), raw);
+
+  // 默认分类不在列表时回退到第一个分类
+  const second = makeStorage();
+  assert.equal(Core.saveCategories(second, ['A', 'B'], 'missing'), true);
+  const loadedSecond = Core.loadCategories(second);
+  assert.equal(loadedSecond.defaultCategory, 'A');
+  assert.equal(Core.resolveDefaultCategory(['餐饮', '交通'], '交通'), '交通');
+  assert.equal(Core.resolveDefaultCategory(['餐饮', '交通'], '不存在'), '餐饮');
+
+  assert.equal(Core.saveCategories(null, categories, '其他'), false);
+  assert.equal(Core.saveCategories(makeStorage(), [], '其他'), false);
+  assert.equal(Core.loadCategories(null).issue, 'unavailable');
+  assert.deepEqual(Core.loadCategories(null).categories, Core.DEFAULT_CATEGORIES);
+});
+
+test('#8 分类配置坏数据与旧格式回退默认分类', () => {
+  const defaults = Core.DEFAULT_CATEGORIES.slice();
+  const cases = [
+    null,
+    'oops',
+    [],
+    {},
+    { version: 1 },
+    { version: 1, categories: [] },
+    { version: 1, categories: ['餐饮', '餐饮'], default: '餐饮' },
+    { version: 1, categories: ['餐饮', ''], default: '餐饮' },
+    { version: 1, categories: ['餐饮', null], default: '餐饮' },
+    { version: 1, categories: ['餐饮'], default: '不存在' },
+    { version: 1, categories: ['一'.repeat(13)], default: '一'.repeat(13) },
+    { version: 2, categories: ['餐饮'], default: '餐饮' }
+  ];
+
+  cases.forEach((raw, index) => {
+    const sanitized = Core.sanitizeCategories(raw);
+    assert.equal(sanitized.issue, 'invalid', '用例 ' + index + ' 的 issue');
+    assert.deepEqual(sanitized.categories, defaults, '用例 ' + index + ' 回退默认分类');
+    assert.equal(sanitized.defaultCategory, '其他');
+  });
+
+  const corrupt = makeStorage({ [Core.CATEGORY_STORAGE_KEY]: '{not valid json' });
+  const loadedCorrupt = Core.loadCategories(corrupt);
+  assert.equal(loadedCorrupt.issue, 'corrupt');
+  assert.deepEqual(loadedCorrupt.categories, defaults);
+
+  const empty = makeStorage();
+  const loadedEmpty = Core.loadCategories(empty);
+  assert.equal(loadedEmpty.issue, null);
+  assert.deepEqual(loadedEmpty.categories, defaults);
+  assert.equal(loadedEmpty.defaultCategory, '其他');
+});
+
+test('#8 分类列表参数化后原有校验、清洗与统计不回归', () => {
+  const categories = ['吃饭', '出行', '其它'];
+  const options = { categories: categories, defaultCategory: '其它' };
+
+  const valid = Core.validateDraft({ amount: '10', category: '出行', date: '2026-12-01' }, options);
+  assert.equal(valid.ok, true);
+  assert.equal(valid.value.category, '出行');
+
+  const fallback = Core.validateDraft({ amount: '10', date: '2026-12-01' }, options);
+  assert.equal(fallback.ok, true);
+  assert.equal(fallback.value.category, '其它');
+
+  const unknown = Core.validateDraft({ amount: '10', category: '餐饮', date: '2026-12-01' }, options);
+  assert.equal(unknown.ok, false);
+  assert.equal(unknown.errors.category, 'invalid');
+
+  const arrayForm = Core.validateDraft({ amount: '1', category: '吃饭', date: '2026-12-01' }, categories);
+  assert.equal(arrayForm.ok, true);
+  assert.equal(arrayForm.value.category, '吃饭');
+
+  const sanitized = Core.sanitizeEntries(
+    [
+      { id: 'a', amount: 100, category: '吃饭', date: '2026-12-01', note: '' },
+      { id: 'b', amount: 200, category: '餐饮', date: '2026-12-01', note: '' }
+    ],
+    { today: '2026-12-01', categories: categories, defaultCategory: '其它' }
+  );
+  assert.equal(sanitized.entries[0].category, '吃饭');
+  assert.equal(sanitized.entries[1].category, '其它');
+  assert.equal(sanitized.repaired, 1);
+
+  const summary = Core.summarizeByCategory(sanitized.entries, categories);
+  assert.deepEqual(
+    summary.rows.map((row) => [row.category, row.amount, row.count]),
+    [
+      ['其它', 200, 1],
+      ['吃饭', 100, 1]
+    ]
+  );
+
+  const storage = makeStorage();
+  assert.equal(Core.saveEntries(storage, sanitized.entries), true);
+  const loaded = Core.loadEntries(storage, { today: '2026-12-01', categories: categories, defaultCategory: '其它' });
+  assert.deepEqual(
+    loaded.entries.map((item) => item.category),
+    ['吃饭', '其它']
+  );
+
+  // 不传分类列表时保持原有默认行为
+  assert.equal(Core.validateDraft({ amount: '1', category: '餐饮', date: '2026-12-01' }).ok, true);
+  assert.equal(Core.validateDraft({ amount: '1', date: '2026-12-01' }).value.category, '其他');
+  assert.equal(Core.summarizeByCategory([entry(100, '餐饮')]).rows[0].category, '餐饮');
+});
+
+test('#8 分类总数上限 50：第 50 个可加，第 51 个被拒', () => {
+  const categories = [];
+  for (let i = 1; i <= 49; i += 1) {
+    categories.push('分类' + String(i).padStart(2, '0'));
+  }
+
+  const atLimit = Core.addCategory(categories, '最后一名');
+  assert.equal(atLimit.ok, true);
+  assert.equal(atLimit.categories.length, 50);
+  assert.equal(atLimit.categories.length, Core.MAX_CATEGORY_COUNT);
+
+  const over = Core.addCategory(atLimit.categories, '第 51 个');
+  assert.equal(over.ok, false);
+  assert.equal(over.error, 'too-many');
+  assert.deepEqual(over.categories, atLimit.categories);
+});
+
+test('#8 分类下拉与校验不再静默截断，最后一个分类可正常提交', () => {
+  const categories = [];
+  for (let i = 1; i <= 50; i += 1) {
+    categories.push('类' + String(i).padStart(2, '0'));
+  }
+  const options = { categories: categories, defaultCategory: categories[0] };
+
+  const resolved = Core.resolveCategoryOptions(options);
+  assert.equal(resolved.categories.length, 50);
+  assert.equal(resolved.categories[49], '类50');
+
+  const last = Core.validateDraft({ amount: '1', category: '类50', date: '2026-12-01' }, options);
+  assert.equal(last.ok, true);
+  assert.equal(last.value.category, '类50');
+
+  // 超过上限的原始列表也不应被静默截断（上限由 addCategory 把关）
+  const overflow = categories.concat('类51');
+  const resolvedOverflow = Core.resolveCategoryOptions(overflow);
+  assert.equal(resolvedOverflow.categories.length, 51);
+  assert.equal(resolvedOverflow.categories[50], '类51');
+  assert.equal(Core.validateDraft({ amount: '1', category: '类51', date: '2026-12-01' }, overflow).ok, true);
+});
+
+test('#8 撤销恢复的分类按当前列表归一化，合计与统计一致', () => {
+  const categories = ['餐饮', '交通', '杂项'];
+  const options = { categories: categories, defaultCategory: '杂项' };
+
+  const stale = entry(2500, '娱乐', { id: 'undo-1' });
+  const normalized = Core.normalizeEntryCategory(stale, options);
+  assert.equal(normalized.category, '杂项');
+  assert.equal(normalized.amount, 2500);
+  assert.equal(stale.category, '娱乐', '原记录不被修改');
+  assert.notEqual(normalized, stale);
+
+  const current = Core.normalizeEntryCategory(entry(1000, ' 餐饮 ', { id: 'a' }), options);
+  assert.equal(current.category, '餐饮');
+
+  // 参数为数组时按原有默认规则回退（优先「其他」，否则第一项）
+  assert.equal(Core.normalizeEntryCategory(stale, ['餐饮', '交通']).category, '餐饮');
+  assert.equal(Core.normalizeEntryCategory(stale, { categories: categories }).category, '餐饮');
+
+  const entries = [normalized, current];
+  const total = Core.totalCents(entries);
+  const summary = Core.summarizeByCategory(entries, options);
+  assert.equal(total, 3500);
+  assert.equal(summary.total, total);
+  assert.deepEqual(
+    summary.rows.map((row) => [row.category, row.amount]),
+    [
+      ['杂项', 2500],
+      ['餐饮', 1000]
+    ]
+  );
+});

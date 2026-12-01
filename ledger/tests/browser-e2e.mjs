@@ -288,9 +288,42 @@ const SNAPSHOT_EXPRESSION = `(() => {
       text: document.getElementById('amount-error').textContent,
       ariaInvalid: document.getElementById('amount').getAttribute('aria-invalid')
     },
+    categoryFieldError: {
+      hidden: document.getElementById('category-field-error').hidden,
+      text: document.getElementById('category-field-error').textContent,
+      ariaInvalid: document.getElementById('category').getAttribute('aria-invalid')
+    },
+    noteError: {
+      hidden: document.getElementById('note-error').hidden,
+      text: document.getElementById('note-error').textContent,
+      ariaInvalid: document.getElementById('note').getAttribute('aria-invalid')
+    },
+    focusedId: document.activeElement ? document.activeElement.id : null,
     currentAmount: document.getElementById('amount').value,
     dateValue: document.getElementById('date').value,
-    formPresent: !!document.getElementById('entry-form')
+    formPresent: !!document.getElementById('entry-form'),
+    categorySelectValue: document.getElementById('category').value,
+    categoryOptions: Array.from(document.getElementById('category').options).map((option) => option.value),
+    filterValue: document.getElementById('filter-category').value,
+    filterOptions: Array.from(document.getElementById('filter-category').options).map((option) => option.value),
+    listCount: document.getElementById('list-count').textContent,
+    settingsVisible: !document.getElementById('settings-backdrop').hidden,
+    settingsEntry: !!document.getElementById('settings-open'),
+    settingsCategories: Array.from(document.querySelectorAll('#category-list .category-row')).map((row) => {
+      const errorNode = row.querySelector('.category-row-error');
+      return {
+        name: row.dataset.category,
+        usage: row.querySelector('.category-usage') ? row.querySelector('.category-usage').textContent : '',
+        isDefault: !!row.querySelector('.category-badge'),
+        editing: !!row.querySelector('.rename-input'),
+        error: errorNode && !errorNode.hidden ? errorNode.textContent : ''
+      };
+    }),
+    categoryError: {
+      hidden: document.getElementById('category-error').hidden,
+      text: document.getElementById('category-error').textContent
+    },
+    categoryStored: localStorage.getItem(window.LedgerCore.CATEGORY_STORAGE_KEY)
   };
 })()`;
 
@@ -314,6 +347,67 @@ async function submitAmount(cdp, amount) {
     document.getElementById('entry-form').requestSubmit();
     return true;
   })()`);
+}
+
+async function openSettings(cdp) {
+  await cdp.evaluate(`(() => {
+    document.getElementById('settings-open').click();
+    return true;
+  })()`);
+}
+
+async function closeSettings(cdp) {
+  await cdp.evaluate(`(() => {
+    document.getElementById('settings-close').click();
+    return true;
+  })()`);
+}
+
+async function addCategory(cdp, name) {
+  await cdp.evaluate(`(() => {
+    const input = document.getElementById('new-category');
+    input.value = ${JSON.stringify(name)};
+    document.getElementById('category-add-form').requestSubmit();
+    return true;
+  })()`);
+}
+
+async function clickCategoryAction(cdp, name, action) {
+  await cdp.evaluate(`(() => {
+    const row = Array.from(document.querySelectorAll('#category-list .category-row')).find(
+      (node) => node.dataset.category === ${JSON.stringify(name)}
+    );
+    if (!row) throw new Error('未找到分类行：' + ${JSON.stringify(name)});
+    const button = row.querySelector('button[data-action=${action}]');
+    if (!button) throw new Error('未找到分类操作按钮：${action}');
+    button.click();
+    return true;
+  })()`);
+}
+
+async function renameCategory(cdp, from, to) {
+  await clickCategoryAction(cdp, from, 'rename');
+  await cdp.evaluate(`(() => {
+    const input = document.querySelector('#category-list .rename-input');
+    if (!input) throw new Error('未进入分类改名状态');
+    input.value = ${JSON.stringify(to)};
+    const row = input.closest('.category-row');
+    row.querySelector('button[data-action="save"]').click();
+    return true;
+  })()`);
+}
+
+async function selectFilter(cdp, value) {
+  await cdp.evaluate(`(() => {
+    const select = document.getElementById('filter-category');
+    select.value = ${JSON.stringify(value)};
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+    return true;
+  })()`);
+}
+
+function categoryNames(view) {
+  return view.settingsCategories.map((row) => row.name);
 }
 
 function statsMap(stats) {
@@ -542,6 +636,376 @@ async function main() {
     view = await snapshot(cdp);
     check('#3 损坏数据不白屏', view.heading === '记账本' && view.formPresent && view.total === '0.00', view.total);
     check('#3 损坏数据提示可见', view.bannerVisible && view.bannerText.includes('格式异常'), view.bannerText);
+
+    // ---------- #8：设置与自定义分类 ----------
+    await cdp.evaluate('localStorage.clear(); true');
+    await reloadPage(cdp);
+    view = await snapshot(cdp);
+
+    check('#8 设置入口存在且默认关闭', view.settingsEntry && !view.settingsVisible);
+
+    await openSettings(cdp);
+    view = await snapshot(cdp);
+    check('#8 打开设置后分类管理可见', view.settingsVisible);
+    check(
+      '#8 默认分类全部列出',
+      categoryNames(view).join(',') === '餐饮,交通,购物,住房,娱乐,其他',
+      categoryNames(view).join(',')
+    );
+    check(
+      '#8 表单下拉与默认分类一致',
+      view.categoryOptions.join(',') === '餐饮,交通,购物,住房,娱乐,其他',
+      view.categoryOptions.join(',')
+    );
+    check(
+      '#8 其他被标记为默认分类',
+      !!view.settingsCategories.find((row) => row.name === '其他' && row.isDefault)
+    );
+
+    await addCategory(cdp, '宠物');
+    view = await snapshot(cdp);
+    check('#8 新增分类出现在设置列表', categoryNames(view).includes('宠物'), categoryNames(view).join(','));
+    check('#8 新增分类出现在表单下拉', view.categoryOptions.includes('宠物'), view.categoryOptions.join(','));
+    check('#8 新增分类出现在筛选下拉', view.filterOptions.includes('宠物'), view.filterOptions.join(','));
+    check('#8 新增分类后弹出提示', view.toastVisible && view.toastText.includes('已添加分类'), view.toastText);
+
+    let categoryStored = JSON.parse(view.categoryStored);
+    check('#8 分类配置带版本号并写入存储', categoryStored.version === 1 && categoryStored.default === '其他', view.categoryStored);
+    check('#8 分类配置保存全部名称', categoryStored.categories.includes('宠物') && categoryStored.categories.length === 7);
+
+    await addCategory(cdp, '   ');
+    view = await snapshot(cdp);
+    check(
+      '#8 空分类名被拒并提示中文',
+      !view.categoryError.hidden && view.categoryError.text === '分类名称不能为空。',
+      view.categoryError.text
+    );
+    check('#8 空分类名不写入', categoryNames(view).length === 7, categoryNames(view).length);
+
+    await addCategory(cdp, ' 餐饮 ');
+    view = await snapshot(cdp);
+    check(
+      '#8 重复分类名被拒并提示中文',
+      !view.categoryError.hidden && view.categoryError.text === '已存在同名分类。',
+      view.categoryError.text
+    );
+    check('#8 重复分类不写入', categoryNames(view).length === 7, categoryNames(view).length);
+
+    await addCategory(cdp, '一'.repeat(13));
+    view = await snapshot(cdp);
+    check(
+      '#8 超长分类名被拒并提示中文',
+      !view.categoryError.hidden && view.categoryError.text === '分类名称不能超过 12 个字符。',
+      view.categoryError.text
+    );
+    check('#8 超长分类不写入', categoryNames(view).length === 7, categoryNames(view).length);
+
+    await closeSettings(cdp);
+    view = await snapshot(cdp);
+    check('#8 关闭设置后分类管理隐藏', !view.settingsVisible);
+
+    await addEntry(cdp, '25.00', '宠物', '猫粮');
+    view = await snapshot(cdp);
+    check('#8 记账表单可选择新增分类并落库', view.rows.length === 1 && view.rows[0].category === '宠物', view.rows[0] && view.rows[0].category);
+    check('#8 统计出现新增分类', sameStats(view.stats, { 宠物: 2500 }), JSON.stringify(statsMap(view.stats)));
+    check('#8 新增分类记录合计正确', view.total === '25.00', view.total);
+
+    await selectFilter(cdp, '宠物');
+    view = await snapshot(cdp);
+    check('#8 明细筛选支持最新分类', view.filterValue === '宠物' && view.rows.length === 1, view.filterValue + '/' + view.rows.length);
+    await selectFilter(cdp, '');
+    view = await snapshot(cdp);
+    check('#8 筛选恢复全部类别', view.filterValue === '' && view.rows.length === 1);
+
+    await openSettings(cdp);
+    await renameCategory(cdp, '宠物', '萌宠');
+    view = await snapshot(cdp);
+    check('#8 改名后设置列表显示新名', categoryNames(view).includes('萌宠') && !categoryNames(view).includes('宠物'), categoryNames(view).join(','));
+    check('#8 改名后表单下拉同步', view.categoryOptions.includes('萌宠') && !view.categoryOptions.includes('宠物'), view.categoryOptions.join(','));
+    check('#8 改名后表单选中新名', view.categorySelectValue === '萌宠', view.categorySelectValue);
+    check('#8 改名后筛选下拉同步', view.filterOptions.includes('萌宠'), view.filterOptions.join(','));
+    check('#8 改名后历史记录显示新名', view.rows[0].category === '萌宠', view.rows[0].category);
+    check('#8 改名后统计显示新名', sameStats(view.stats, { 萌宠: 2500 }), JSON.stringify(statsMap(view.stats)));
+    check('#8 改名后记录持久化新名', JSON.parse(view.stored).entries[0].category === '萌宠');
+    check('#8 改名后分类配置持久化新名', JSON.parse(view.categoryStored).categories.includes('萌宠'));
+
+    await renameCategory(cdp, '萌宠', ' 交通 ');
+    view = await snapshot(cdp);
+    let targetRow = view.settingsCategories.find((row) => row.name === '萌宠');
+    check(
+      '#8 改名成已有分类被拒',
+      !!targetRow && targetRow.error === '已存在同名分类。',
+      targetRow && targetRow.error
+    );
+    check('#8 重名改名不影响记录', view.rows[0].category === '萌宠', view.rows[0].category);
+    await clickCategoryAction(cdp, '萌宠', 'cancel');
+
+    await renameCategory(cdp, '萌宠', '   ');
+    view = await snapshot(cdp);
+    targetRow = view.settingsCategories.find((row) => row.name === '萌宠');
+    check(
+      '#8 改名成空名被拒',
+      !!targetRow && targetRow.error === '分类名称不能为空。',
+      targetRow && targetRow.error
+    );
+    await clickCategoryAction(cdp, '萌宠', 'cancel');
+
+    await addCategory(cdp, '临时');
+    await cdp.evaluate("document.getElementById('category').value = '临时'; true");
+    await clickCategoryAction(cdp, '临时', 'delete');
+    view = await snapshot(cdp);
+    check('#8 删除未使用分类成功', !categoryNames(view).includes('临时'), categoryNames(view).join(','));
+    check(
+      '#8 删除后表单下拉与筛选同步消失',
+      !view.categoryOptions.includes('临时') && !view.filterOptions.includes('临时')
+    );
+    check('#8 删除当前选中的分类后表单回退默认分类', view.categorySelectValue === '其他', view.categorySelectValue);
+
+    await clickCategoryAction(cdp, '萌宠', 'delete');
+    view = await snapshot(cdp);
+    targetRow = view.settingsCategories.find((row) => row.name === '萌宠');
+    check(
+      '#8 删除使用中分类被拦下并提示笔数',
+      !!targetRow && targetRow.error.includes('还有 1 笔记录') && targetRow.error.includes('无法删除'),
+      targetRow && targetRow.error
+    );
+    check('#8 使用中分类及其记录保留', categoryNames(view).includes('萌宠') && view.rows[0].category === '萌宠');
+
+    await clickCategoryAction(cdp, '住房', 'delete');
+    view = await snapshot(cdp);
+    check('#8 默认分类未被使用时可以删除', !categoryNames(view).includes('住房'), categoryNames(view).join(','));
+    check('#8 删除默认分类后表单下拉同步', !view.categoryOptions.includes('住房'), view.categoryOptions.join(','));
+
+    await renameCategory(cdp, '其他', '杂项');
+    view = await snapshot(cdp);
+    check(
+      '#8 默认分类可改名且保留默认标记',
+      categoryNames(view).includes('杂项') && !!view.settingsCategories.find((row) => row.name === '杂项' && row.isDefault),
+      categoryNames(view).join(',')
+    );
+    categoryStored = JSON.parse(view.categoryStored);
+    check('#8 默认分类改名后持久化', categoryStored.default === '杂项', categoryStored.default);
+
+    await closeSettings(cdp);
+    await reloadPage(cdp);
+    view = await snapshot(cdp);
+    check(
+      '#8 刷新后自定义分类仍在',
+      view.categoryOptions.includes('萌宠') &&
+        view.categoryOptions.includes('杂项') &&
+        !view.categoryOptions.includes('住房'),
+      view.categoryOptions.join(',')
+    );
+    check(
+      '#8 刷新后记录与统计仍在',
+      view.rows.length === 1 && view.rows[0].category === '萌宠' && sameStats(view.stats, { 萌宠: 2500 }),
+      view.rows[0] && view.rows[0].category
+    );
+
+    await selectFilter(cdp, '萌宠');
+    view = await snapshot(cdp);
+    check('#8 刷新后筛选按分类过滤', view.filterValue === '萌宠' && view.rows.length === 1, view.filterValue + '/' + view.rows.length);
+    await selectFilter(cdp, '交通');
+    view = await snapshot(cdp);
+    check('#8 筛选无结果时显示空状态', view.filterValue === '交通' && view.rows.length === 0 && view.emptyVisible);
+    await selectFilter(cdp, '');
+    view = await snapshot(cdp);
+    check('#8 清除筛选后明细恢复', view.filterValue === '' && view.rows.length === 1);
+
+    // 撤销窗口内改名/删除分类：撤销条应消失，避免恢复出过期分类
+    await cdp.evaluate(`(() => {
+      const button = document.querySelector('#entry-list .entry button[data-action="delete"]');
+      if (!button) throw new Error('未找到待删除记录');
+      button.click();
+      return true;
+    })()`);
+    view = await snapshot(cdp);
+    check('#8 删除最后一笔后出现撤销', view.toastVisible && view.undoVisible, view.toastText);
+    check('#8 删除最后一笔后合计归零', view.total === '0.00' && view.rows.length === 0, view.total);
+
+    await openSettings(cdp);
+    await renameCategory(cdp, '萌宠', '萌宠旧');
+    view = await snapshot(cdp);
+    check('#8 改名后撤销条消失', !view.undoVisible && view.toastText.includes('改名为'), view.undoVisible + '/' + view.toastText);
+    check('#8 改名后分类同步且无残留记录', categoryNames(view).includes('萌宠旧') && view.rows.length === 0);
+    await closeSettings(cdp);
+    view = await snapshot(cdp);
+    check('#8 改名后合计与统计一致', view.total === '0.00' && view.stats.length === 0, view.total);
+
+    await addEntry(cdp, '6.66', '交通', '公交');
+    view = await snapshot(cdp);
+    check('#8 为删除分类测试准备一笔记录', view.rows.length === 1 && view.rows[0].category === '交通', view.total);
+    await cdp.evaluate(`(() => {
+      const button = document.querySelector('#entry-list .entry[data-category="交通"] button[data-action="delete"]');
+      if (!button) throw new Error('未找到交通记录');
+      button.click();
+      return true;
+    })()`);
+    view = await snapshot(cdp);
+    check('#8 删除交通记录后出现撤销', view.toastVisible && view.undoVisible, view.toastText);
+
+    await openSettings(cdp);
+    await clickCategoryAction(cdp, '交通', 'delete');
+    view = await snapshot(cdp);
+    check('#8 删除分类后撤销条消失', !view.undoVisible && view.toastText.includes('已删除分类'), view.undoVisible + '/' + view.toastText);
+    check('#8 删除分类后不再出现在下拉', !view.categoryOptions.includes('交通'), view.categoryOptions.join(','));
+    await closeSettings(cdp);
+    view = await snapshot(cdp);
+    check('#8 删除分类后合计与统计一致', view.total === '0.00' && view.stats.length === 0, view.total);
+
+    // 旧数据里的未知分类按当前默认分类（已改名为「杂项」）解析
+    await cdp.evaluate(
+      "localStorage.setItem(window.LedgerCore.STORAGE_KEY, JSON.stringify([{ amount: 1234, category: '未知类别' }])); true"
+    );
+    await reloadPage(cdp);
+    view = await snapshot(cdp);
+    check('#8 旧数据加载不白屏', view.heading === '记账本' && view.formPresent && view.total === '12.34', view.total);
+    check(
+      '#8 未知分类归到改名后的默认分类',
+      view.rows.length === 1 && view.rows[0].category === '杂项',
+      view.rows[0] && view.rows[0].category
+    );
+    check('#8 旧数据修复提示可见', view.bannerVisible && view.bannerText.includes('自动修复'), view.bannerText);
+
+    // 坏分类配置回退默认分类
+    await cdp.evaluate(
+      "localStorage.setItem(window.LedgerCore.CATEGORY_STORAGE_KEY, '{\"version\":1,\"categories\":[]}'); true"
+    );
+    await reloadPage(cdp);
+    view = await snapshot(cdp);
+    check(
+      '#8 空分类列表回退默认分类',
+      view.formPresent && view.categoryOptions.join(',') === '餐饮,交通,购物,住房,娱乐,其他',
+      view.categoryOptions.join(',')
+    );
+    check('#8 坏分类配置提示可见', view.bannerVisible && view.bannerText.includes('分类设置无法读取'), view.bannerText);
+    check('#8 坏分类配置下记录仍展示', view.rows.length === 1 && view.rows[0].category === '其他', view.rows[0] && view.rows[0].category);
+
+    await cdp.evaluate("localStorage.setItem(window.LedgerCore.CATEGORY_STORAGE_KEY, '{not valid json'); true");
+    await reloadPage(cdp);
+    view = await snapshot(cdp);
+    check(
+      '#8 损坏的分类 JSON 不白屏',
+      view.heading === '记账本' && view.formPresent && view.categoryOptions.length === 6,
+      view.categoryOptions.join(',')
+    );
+
+    // 分类数量上限：50 个可用，第 51 个被拒且有提示
+    const manyCategories = [];
+    for (let i = 1; i <= 50; i += 1) {
+      manyCategories.push('类' + String(i).padStart(2, '0'));
+    }
+    await cdp.evaluate(
+      `(() => {
+        localStorage.setItem(
+          window.LedgerCore.CATEGORY_STORAGE_KEY,
+          ${JSON.stringify(JSON.stringify({ version: 1, categories: manyCategories, default: '类50' }))}
+        );
+        localStorage.removeItem(window.LedgerCore.STORAGE_KEY);
+        return true;
+      })()`
+    );
+    await reloadPage(cdp);
+    view = await snapshot(cdp);
+    check(
+      '#8 50 个分类全部进入表单下拉',
+      view.categoryOptions.length === 50 && view.categoryOptions[49] === '类50',
+      view.categoryOptions.length + '/' + view.categoryOptions[49]
+    );
+
+    await openSettings(cdp);
+    view = await snapshot(cdp);
+    check('#8 分类列表显示 50 项', view.settingsCategories.length === 50, view.settingsCategories.length);
+
+    await addCategory(cdp, '第51个');
+    view = await snapshot(cdp);
+    check(
+      '#8 第 51 个分类被拒并提示',
+      !view.categoryError.hidden && view.categoryError.text === '分类数量已达上限（最多 50 个）。',
+      view.categoryError.text
+    );
+    check('#8 超限分类未写入', view.settingsCategories.length === 50 && !categoryNames(view).includes('第51个'));
+
+    await closeSettings(cdp);
+    await addEntry(cdp, '9.99', '类50', '边界');
+    view = await snapshot(cdp);
+    check(
+      '#8 第 50 个分类可正常记账',
+      view.rows.length === 1 && view.rows[0].category === '类50' && sameStats(view.stats, { 类50: 999 }),
+      JSON.stringify(statsMap(view.stats))
+    );
+
+    // category / note 校验错误要渲染并聚焦，不能静默拒绝
+    await cdp.evaluate(
+      `(() => {
+        const select = document.getElementById('category');
+        const option = document.createElement('option');
+        option.value = '幽灵分类';
+        option.textContent = '幽灵分类';
+        select.appendChild(option);
+        select.value = '幽灵分类';
+        document.getElementById('amount').value = '1';
+        document.getElementById('note').value = 'x'.repeat(81);
+        document.getElementById('entry-form').requestSubmit();
+        return true;
+      })()`
+    );
+    view = await snapshot(cdp);
+    check(
+      '#8 无效分类显示中文错误提示',
+      !view.categoryFieldError.hidden && view.categoryFieldError.text === '请选择有效的分类。',
+      view.categoryFieldError.text
+    );
+    check('#8 无效分类聚焦到分类选择', view.focusedId === 'category' && view.categoryFieldError.ariaInvalid === 'true', view.focusedId);
+    check(
+      '#8 超长备注显示中文错误提示',
+      !view.noteError.hidden && view.noteError.text === '备注不能超过 80 个字符。',
+      view.noteError.text
+    );
+    check('#8 校验失败不新增记录', view.rows.length === 1 && view.total === '9.99', view.total);
+
+    await cdp.evaluate(`(() => {
+      const note = document.getElementById('note');
+      note.value = '正常备注';
+      note.dispatchEvent(new Event('input', { bubbles: true }));
+      return true;
+    })()`);
+    view = await snapshot(cdp);
+    check('#8 备注错误在输入后清除', view.noteError.hidden && view.noteError.text === '');
+
+    await reloadPage(cdp);
+
+    // 420px 移动端可用
+    await cdp.send('Emulation.setDeviceMetricsOverride', {
+      width: 420,
+      height: 900,
+      deviceScaleFactor: 1,
+      mobile: true
+    });
+    await cdp.evaluate('localStorage.clear(); true');
+    await reloadPage(cdp);
+    await openSettings(cdp);
+    await delay(100);
+    const mobileView = await cdp.evaluate(`(() => {
+      const dialog = document.getElementById('settings-dialog');
+      const rect = dialog.getBoundingClientRect();
+      const input = document.getElementById('new-category');
+      return {
+        open: !document.getElementById('settings-backdrop').hidden,
+        width: rect.width,
+        inputWidth: input.getBoundingClientRect().width,
+        scrollWidth: document.documentElement.scrollWidth,
+        rows: document.querySelectorAll('#category-list .category-row').length
+      };
+    })()`);
+    check(
+      '#8 420px 移动端分类设置可用',
+      mobileView.open && mobileView.width <= 420 && mobileView.inputWidth > 0 && mobileView.rows === 6,
+      JSON.stringify(mobileView)
+    );
+    check('#8 420px 移动端无横向溢出', mobileView.scrollWidth <= 421, mobileView.scrollWidth);
+    await closeSettings(cdp);
+    await cdp.send('Emulation.clearDeviceMetricsOverride');
 
     check('页面无未捕获异常', pageErrors.length === 0, pageErrors.join(' | '));
 
