@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#0a0d12">
+<title>记账本</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="app">
+  <header class="app-header">
+    <div class="brand">
+      <p class="eyebrow">LOCAL LEDGER</p>
+      <h1>记账本</h1>
+      <p class="subtitle">记录保存在本机浏览器 · 金额按“分”精确计算</p>
+    </div>
+    <div class="total-card" aria-live="polite">
+      <span class="total-label">合计支出</span>
+      <span class="total-value"><span class="currency">¥</span><span id="total-amount">0.00</span></span>
+      <span class="total-count" id="total-count">0 笔</span>
+    </div>
+  </header>
+
+  <div class="banner" id="banner" role="status" hidden>
+    <span class="banner-text" id="banner-text"></span>
+    <button class="banner-close" id="banner-close" type="button" aria-label="关闭提示">×</button>
+  </div>
+
+  <main class="layout">
+    <section class="card form-card" aria-labelledby="form-title">
+      <h2 id="form-title">记一笔</h2>
+      <form id="entry-form" novalidate>
+        <div class="field">
+          <label for="amount">金额（元）<span class="required" aria-hidden="true">*</span></label>
+          <div class="amount-wrap">
+            <span class="amount-prefix" aria-hidden="true">¥</span>
+            <input
+              id="amount"
+              name="amount"
+              type="text"
+              inputmode="decimal"
+              autocomplete="off"
+              placeholder="0.00"
+              aria-describedby="amount-error"
+              aria-required="true">
+          </div>
+          <p class="field-error" id="amount-error" role="alert" hidden></p>
+        </div>
+
+        <div class="field-row">
+          <div class="field">
+            <label for="category">类别</label>
+            <select id="category" name="category">
+              <option value="餐饮">餐饮</option>
+              <option value="交通">交通</option>
+              <option value="购物">购物</option>
+              <option value="住房">住房</option>
+              <option value="娱乐">娱乐</option>
+              <option value="其他">其他</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="date">日期</label>
+            <input id="date" name="date" type="date" aria-describedby="date-error">
+            <p class="field-error" id="date-error" role="alert" hidden></p>
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="note">备注</label>
+          <input id="note" name="note" type="text" maxlength="80" autocomplete="off" placeholder="可选，例如：午饭">
+        </div>
+
+        <button class="btn-primary" type="submit">添加记录</button>
+      </form>
+    </section>
+
+    <section class="card stats-card" aria-labelledby="stats-title">
+      <h2 id="stats-title">按类别统计支出</h2>
+      <div class="stats" id="stats"></div>
+      <p class="empty-state" id="stats-empty">还没有支出，分类统计会显示在这里。</p>
+    </section>
+
+    <section class="card list-card" aria-labelledby="list-title">
+      <div class="list-header">
+        <h2 id="list-title">明细</h2>
+        <span class="list-count" id="list-count"></span>
+      </div>
+      <ul class="entry-list" id="entry-list"></ul>
+      <p class="empty-state" id="empty-state">还没有记录，先记一笔吧。</p>
+    </section>
+  </main>
+
+  <footer class="app-footer">
+    <span>数据仅保存在本机浏览器（localStorage），不会上传。</span>
+  </footer>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite" hidden>
+  <span class="toast-message" id="toast-message"></span>
+  <button class="toast-undo" id="toast-undo" type="button">撤销</button>
+</div>
+
+<noscript>
+  <p class="noscript">记账本需要启用 JavaScript 才能使用。</p>
+</noscript>
+
+<script src="core.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
