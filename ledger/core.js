@@ -29,6 +29,21 @@
   var MAX_CATEGORY_NAME_LENGTH = 12;
   var MAX_CATEGORY_COUNT = 50;
 
+  // 记账人配置与分类配置分开存储，读写规则保持一致。
+  var BOOKKEEPER_STORAGE_KEY = 'orcabot.ledger.bookkeepers.v1';
+  var BOOKKEEPER_STORAGE_VERSION = 1;
+
+  var DEFAULT_BOOKKEEPERS = Object.freeze(['我']);
+  var DEFAULT_BOOKKEEPER = '我';
+  // 旧记录没有记账人字段，展示为「未指定」；存储里保持为空。
+  var UNASSIGNED_BOOKKEEPER_LABEL = '未指定';
+  // 明细筛选里「未指定」的选项值；正常记账人名称不会用到这个值。
+  var BOOKKEEPER_FILTER_UNASSIGNED = '__unassigned__';
+
+  // 记账人名称长度按 Unicode 码点计算（1–12 个字符）。
+  var MAX_BOOKKEEPER_NAME_LENGTH = 12;
+  var MAX_BOOKKEEPER_COUNT = 50;
+
   // 单笔金额上限：9,999,999,999.99 元。防止异常输入撑爆安全整数。
   var MAX_AMOUNT_CENTS = 999999999999;
   var MAX_NOTE_LENGTH = 80;
@@ -527,6 +542,464 @@
     }
   }
 
+  /**
+   * 规范化记账人名：全角空格转半角，连续空白折叠为一个空格，并去掉首尾空格。
+   * @param {*} raw
+   * @returns {string}
+   */
+  function normalizeBookkeeperName(raw) {
+    if (typeof raw !== 'string') {
+      return '';
+    }
+    return raw.replace(/　/g, ' ').replace(/\s+/g, ' ').trim();
+  }
+
+  /**
+   * 记账人去重键：忽略所有空白差异（含全角/半角空格）。
+   * @param {*} raw
+   * @returns {string}
+   */
+  function bookkeeperKey(raw) {
+    return normalizeBookkeeperName(raw).replace(/\s+/g, '');
+  }
+
+  /**
+   * 在记账人列表中查找名称，忽略首尾与全角/半角空格差异。
+   * @param {Array} bookkeepers
+   * @param {*} name
+   * @returns {number} 索引，未找到返回 -1
+   */
+  function findBookkeeper(bookkeepers, name) {
+    if (!Array.isArray(bookkeepers)) {
+      return -1;
+    }
+    var key = bookkeeperKey(name);
+    if (key === '') {
+      return -1;
+    }
+    for (var i = 0; i < bookkeepers.length; i++) {
+      if (bookkeeperKey(bookkeepers[i]) === key) {
+        return i;
+      }
+    }
+    return -1;
+  }
+
+  /**
+   * 选出兜底的默认记账人：优先指定名称，否则取第一个。
+   * 列表为空时回退默认记账人「我」（正常流程不会出现空列表）。
+   * @param {Array} bookkeepers
+   * @param {*} preferred
+   * @returns {string}
+   */
+  function resolveDefaultBookkeeper(bookkeepers, preferred) {
+    var list = Array.isArray(bookkeepers) ? bookkeepers : [];
+    var index = findBookkeeper(list, preferred);
+    if (index >= 0) {
+      return list[index];
+    }
+    return list.length > 0 ? list[0] : DEFAULT_BOOKKEEPER;
+  }
+
+  /**
+   * 把「记账人列表」参数统一解析为 {bookkeepers, defaultBookkeeper}。
+   * 兼容传入数组或 {bookkeepers, defaultBookkeeper} 对象；为空时回退默认记账人。
+   * @param {Array|{bookkeepers?: Array, defaultBookkeeper?: string}} [options]
+   * @returns {{bookkeepers: Array<string>, defaultBookkeeper: string}}
+   */
+  function resolveBookkeeperOptions(options) {
+    var opts = options && !Array.isArray(options) ? options : {};
+    var rawList = Array.isArray(options) ? options : opts.bookkeepers;
+    var bookkeepers = [];
+    if (Array.isArray(rawList)) {
+      for (var i = 0; i < rawList.length; i++) {
+        var name = normalizeBookkeeperName(rawList[i]);
+        if (name !== '' && findBookkeeper(bookkeepers, name) < 0) {
+          bookkeepers.push(name);
+        }
+      }
+    }
+    if (bookkeepers.length === 0) {
+      bookkeepers = DEFAULT_BOOKKEEPERS.slice();
+    }
+    return {
+      bookkeepers: bookkeepers,
+      defaultBookkeeper: resolveDefaultBookkeeper(bookkeepers, opts.defaultBookkeeper)
+    };
+  }
+
+  /**
+   * 校验记账人名：必填、1–12 个字符、无控制字符、忽略空白差异不重名。
+   * @param {*} raw
+   * @param {{existing?: Array, ignore?: string}} [options]
+   *        existing 为已存在的记账人；ignore 为改名时要排除的旧名称。
+   * @returns {{ok: boolean, error: null|'empty'|'too-long'|'invalid'|'duplicate',
+   *            name: string, key: string}}
+   */
+  function validateBookkeeperName(raw, options) {
+    var opts = options || {};
+    var name = normalizeBookkeeperName(raw);
+    var result = { ok: false, error: null, name: name, key: bookkeeperKey(name) };
+
+    if (name === '') {
+      result.error = 'empty';
+      return result;
+    }
+    if (/[\u0000-\u001f\u007f]/.test(name)) {
+      result.error = 'invalid';
+      return result;
+    }
+    if (Array.from(name).length > MAX_BOOKKEEPER_NAME_LENGTH) {
+      result.error = 'too-long';
+      return result;
+    }
+
+    var existing = Array.isArray(opts.existing) ? opts.existing : [];
+    var ignoreKey = typeof opts.ignore === 'string' ? bookkeeperKey(opts.ignore) : '';
+    for (var i = 0; i < existing.length; i++) {
+      var otherKey = bookkeeperKey(existing[i]);
+      if (otherKey === '' || (ignoreKey !== '' && otherKey === ignoreKey)) {
+        continue;
+      }
+      if (otherKey === result.key) {
+        result.error = 'duplicate';
+        return result;
+      }
+    }
+
+    result.ok = true;
+    return result;
+  }
+
+  /**
+   * 新增一个记账人（纯函数，不修改入参）。总数达到上限时拒绝。
+   * @param {Array} bookkeepers
+   * @param {*} rawName
+   * @returns {{ok: boolean, error: string|null, name: string, bookkeepers: Array}}
+   */
+  function addBookkeeper(bookkeepers, rawName) {
+    var list = Array.isArray(bookkeepers) ? bookkeepers.slice() : [];
+    var check = validateBookkeeperName(rawName, { existing: list });
+    if (!check.ok) {
+      return { ok: false, error: check.error, name: check.name, bookkeepers: list };
+    }
+    if (list.length >= MAX_BOOKKEEPER_COUNT) {
+      return { ok: false, error: 'too-many', name: check.name, bookkeepers: list };
+    }
+    list.push(check.name);
+    return { ok: true, error: null, name: check.name, bookkeepers: list };
+  }
+
+  /**
+   * 重命名记账人（纯函数，不修改入参）。
+   * @param {Array} bookkeepers
+   * @param {string} oldName
+   * @param {*} rawName
+   * @returns {{ok: boolean, error: string|null, name: string, previous: string,
+   *            renamed: boolean, bookkeepers: Array}}
+   */
+  function renameBookkeeper(bookkeepers, oldName, rawName) {
+    var list = Array.isArray(bookkeepers) ? bookkeepers.slice() : [];
+    var index = findBookkeeper(list, oldName);
+    if (index < 0) {
+      return { ok: false, error: 'missing', name: '', previous: '', renamed: false, bookkeepers: list };
+    }
+    var previous = list[index];
+    var check = validateBookkeeperName(rawName, { existing: list, ignore: previous });
+    if (!check.ok) {
+      return {
+        ok: false,
+        error: check.error,
+        name: check.name,
+        previous: previous,
+        renamed: false,
+        bookkeepers: list
+      };
+    }
+    var renamed = check.name !== previous;
+    if (renamed) {
+      list[index] = check.name;
+    }
+    return {
+      ok: true,
+      error: null,
+      name: check.name,
+      previous: previous,
+      renamed: renamed,
+      bookkeepers: list
+    };
+  }
+
+  /**
+   * 统计使用某记账人的记录数（忽略空白差异）。没有记账人的旧记录不计数。
+   * @param {Array} entries
+   * @param {*} bookkeeper
+   * @returns {number}
+   */
+  function countEntriesUsingBookkeeper(entries, bookkeeper) {
+    var key = bookkeeperKey(bookkeeper);
+    if (key === '' || !Array.isArray(entries)) {
+      return 0;
+    }
+    var count = 0;
+    for (var i = 0; i < entries.length; i++) {
+      var entry = entries[i];
+      if (entry && bookkeeperKey(entry.bookkeeper) === key) {
+        count += 1;
+      }
+    }
+    return count;
+  }
+
+  /**
+   * 删除记账人（纯函数，不修改入参）。有记录使用或只剩一个记账人时拒绝。
+   * @param {Array} bookkeepers
+   * @param {string} name
+   * @param {Array} entries
+   * @returns {{ok: boolean, error: string|null, name: string, usage: number,
+   *            bookkeepers: Array}}
+   */
+  function removeBookkeeper(bookkeepers, name, entries) {
+    var list = Array.isArray(bookkeepers) ? bookkeepers.slice() : [];
+    var index = findBookkeeper(list, name);
+    if (index < 0) {
+      return { ok: false, error: 'missing', name: '', usage: 0, bookkeepers: list };
+    }
+    var current = list[index];
+    var usage = countEntriesUsingBookkeeper(entries, current);
+    if (usage > 0) {
+      return { ok: false, error: 'in-use', name: current, usage: usage, bookkeepers: list };
+    }
+    if (list.length <= 1) {
+      return { ok: false, error: 'last', name: current, usage: 0, bookkeepers: list };
+    }
+    list.splice(index, 1);
+    return { ok: true, error: null, name: current, usage: 0, bookkeepers: list };
+  }
+
+  /**
+   * 把记录中的旧记账人名改成新名，返回新数组（不修改入参）。
+   * @param {Array} entries
+   * @param {string} from
+   * @param {string} to
+   * @returns {Array}
+   */
+  function renameBookkeeperInEntries(entries, from, to) {
+    var list = Array.isArray(entries) ? entries.slice() : [];
+    var fromKey = bookkeeperKey(from);
+    var toName = normalizeBookkeeperName(to);
+    if (fromKey === '' || toName === '') {
+      return list;
+    }
+    for (var i = 0; i < list.length; i++) {
+      var entry = list[i];
+      if (!entry || bookkeeperKey(entry.bookkeeper) !== fromKey) {
+        continue;
+      }
+      var copy = {};
+      var keys = Object.keys(entry);
+      for (var j = 0; j < keys.length; j++) {
+        copy[keys[j]] = entry[keys[j]];
+      }
+      copy.bookkeeper = toName;
+      list[i] = copy;
+    }
+    return list;
+  }
+
+  /**
+   * 按当前记账人列表归一化记录的记账人：名称不在列表里时落到默认记账人；
+   * 原本没有记账人的旧记录保持「未指定」。返回新对象（不修改入参）。
+   * @param {Object} entry
+   * @param {Array|{bookkeepers?: Array, defaultBookkeeper?: string}} [options]
+   * @returns {Object}
+   */
+  function normalizeEntryBookkeeper(entry, options) {
+    if (!isPlainObject(entry)) {
+      return entry;
+    }
+    var opts = resolveBookkeeperOptions(options);
+    var raw = entry.bookkeeper;
+    var currentKey = bookkeeperKey(raw);
+    var bookkeeper = '';
+    if (currentKey !== '') {
+      var index = findBookkeeper(opts.bookkeepers, raw);
+      bookkeeper = index >= 0 ? opts.bookkeepers[index] : opts.defaultBookkeeper;
+    }
+    if (currentKey === '' && (raw === undefined || raw === null || raw === '' || raw === ' ')) {
+      return entry;
+    }
+    if (typeof raw === 'string' && raw === bookkeeper) {
+      return entry;
+    }
+    var copy = {};
+    var keys = Object.keys(entry);
+    for (var i = 0; i < keys.length; i++) {
+      copy[keys[i]] = entry[keys[i]];
+    }
+    if (bookkeeper === '') {
+      delete copy.bookkeeper;
+    } else {
+      copy.bookkeeper = bookkeeper;
+    }
+    return copy;
+  }
+
+  /**
+   * 清洗任意来源的记账人配置。任何结构问题都回退默认记账人，绝不抛错。
+   * @param {*} raw
+   * @returns {{bookkeepers: Array<string>, defaultBookkeeper: string,
+   *            issue: null|'invalid'}}
+   */
+  function sanitizeBookkeepers(raw) {
+    function fallback() {
+      return {
+        bookkeepers: DEFAULT_BOOKKEEPERS.slice(),
+        defaultBookkeeper: DEFAULT_BOOKKEEPER,
+        issue: 'invalid'
+      };
+    }
+
+    if (!isPlainObject(raw) || raw.version !== BOOKKEEPER_STORAGE_VERSION) {
+      return fallback();
+    }
+    if (!Array.isArray(raw.bookkeepers)) {
+      return fallback();
+    }
+    if (raw.bookkeepers.length === 0 || raw.bookkeepers.length > MAX_BOOKKEEPER_COUNT) {
+      return fallback();
+    }
+
+    var bookkeepers = [];
+    for (var i = 0; i < raw.bookkeepers.length; i++) {
+      if (typeof raw.bookkeepers[i] !== 'string') {
+        return fallback();
+      }
+      var check = validateBookkeeperName(raw.bookkeepers[i], { existing: bookkeepers });
+      if (!check.ok) {
+        return fallback();
+      }
+      bookkeepers.push(check.name);
+    }
+
+    var index = findBookkeeper(bookkeepers, raw.default);
+    if (index < 0) {
+      return fallback();
+    }
+    return { bookkeepers: bookkeepers, defaultBookkeeper: bookkeepers[index], issue: null };
+  }
+
+  /**
+   * 从 localStorage 读取记账人配置，任何异常都降级为默认记账人。
+   * @param {{getItem: function}} storage
+   * @returns {{bookkeepers: Array<string>, defaultBookkeeper: string,
+   *            issue: null|'corrupt'|'invalid'|'unavailable'}}
+   */
+  function loadBookkeepers(storage) {
+    var unavailable = {
+      bookkeepers: DEFAULT_BOOKKEEPERS.slice(),
+      defaultBookkeeper: DEFAULT_BOOKKEEPER,
+      issue: 'unavailable'
+    };
+    if (!storage || typeof storage.getItem !== 'function') {
+      return unavailable;
+    }
+
+    var text;
+    try {
+      text = storage.getItem(BOOKKEEPER_STORAGE_KEY);
+    } catch (error) {
+      return unavailable;
+    }
+
+    if (text === null || text === undefined || text === '') {
+      return {
+        bookkeepers: DEFAULT_BOOKKEEPERS.slice(),
+        defaultBookkeeper: DEFAULT_BOOKKEEPER,
+        issue: null
+      };
+    }
+
+    var parsed;
+    try {
+      parsed = JSON.parse(text);
+    } catch (error) {
+      return {
+        bookkeepers: DEFAULT_BOOKKEEPERS.slice(),
+        defaultBookkeeper: DEFAULT_BOOKKEEPER,
+        issue: 'corrupt'
+      };
+    }
+
+    return sanitizeBookkeepers(parsed);
+  }
+
+  /**
+   * 写入记账人配置；存储不可用、配额不足或数据非法时返回 false，不抛错。
+   * @param {{setItem: function}} storage
+   * @param {Array} bookkeepers
+   * @param {string} defaultBookkeeper
+   * @returns {boolean}
+   */
+  function saveBookkeepers(storage, bookkeepers, defaultBookkeeper) {
+    if (!storage || typeof storage.setItem !== 'function') {
+      return false;
+    }
+    if (!Array.isArray(bookkeepers) || bookkeepers.length === 0 || bookkeepers.length > MAX_BOOKKEEPER_COUNT) {
+      return false;
+    }
+
+    var cleaned = [];
+    for (var i = 0; i < bookkeepers.length; i++) {
+      var check = validateBookkeeperName(bookkeepers[i], { existing: cleaned });
+      if (!check.ok) {
+        return false;
+      }
+      cleaned.push(check.name);
+    }
+
+    var index = findBookkeeper(cleaned, defaultBookkeeper);
+    var fallbackDefault = index >= 0 ? cleaned[index] : resolveDefaultBookkeeper(cleaned, DEFAULT_BOOKKEEPER);
+    try {
+      storage.setItem(
+        BOOKKEEPER_STORAGE_KEY,
+        JSON.stringify({
+          version: BOOKKEEPER_STORAGE_VERSION,
+          bookkeepers: cleaned,
+          default: fallbackDefault
+        })
+      );
+      return true;
+    } catch (error) {
+      return false;
+    }
+  }
+
+  /**
+   * 按记账人筛选记录（纯函数，不修改入参）。
+   * @param {Array} entries
+   * @param {string} filter 空字符串表示全部；BOOKKEEPER_FILTER_UNASSIGNED 表示未指定。
+   * @returns {Array}
+   */
+  function filterEntriesByBookkeeper(entries, filter) {
+    var list = Array.isArray(entries) ? entries : [];
+    if (filter === undefined || filter === null || filter === '') {
+      return list.slice();
+    }
+    if (filter === BOOKKEEPER_FILTER_UNASSIGNED) {
+      return list.filter(function (entry) {
+        return !entry || bookkeeperKey(entry.bookkeeper) === '';
+      });
+    }
+    var key = bookkeeperKey(filter);
+    if (key === '') {
+      return list.slice();
+    }
+    return list.filter(function (entry) {
+      return !!entry && bookkeeperKey(entry.bookkeeper) === key;
+    });
+  }
+
   function pad2(value) {
     return String(value).padStart(2, '0');
   }
@@ -568,7 +1041,8 @@
    * 清洗任意来源的本地数据：缺字段补默认值，坏记录丢弃，绝不抛错。
    * @param {*} raw 数组，或 {version, entries:[...]} 对象
    * @param {{today?: string, makeId?: function, categories?: Array,
-   *          defaultCategory?: string}} [options]
+   *          defaultCategory?: string, bookkeepers?: Array,
+   *          defaultBookkeeper?: string}} [options]
    * @returns {{entries: Array, dropped: number, repaired: number, recognized: boolean}}
    */
   function sanitizeEntries(raw, options) {
@@ -578,6 +1052,9 @@
     var categoryOptions = resolveCategoryOptions(opts);
     var categories = categoryOptions.categories;
     var defaultCategory = categoryOptions.defaultCategory;
+    var bookkeeperOptions = resolveBookkeeperOptions(opts);
+    var bookkeepers = bookkeeperOptions.bookkeepers;
+    var defaultBookkeeper = bookkeeperOptions.defaultBookkeeper;
 
     var list = null;
     if (Array.isArray(raw)) {
@@ -650,16 +1127,42 @@
         repaired = true;
       }
 
+      // 旧记录没有记账人字段时保持「未指定」，不补默认值、也不标记为修复。
+      var bookkeeper = '';
+      var rawBookkeeper = item.bookkeeper;
+      if (rawBookkeeper !== undefined && rawBookkeeper !== null) {
+        if (typeof rawBookkeeper !== 'string') {
+          repaired = true;
+        } else if (bookkeeperKey(rawBookkeeper) !== '') {
+          var bookkeeperIndex = findBookkeeper(bookkeepers, rawBookkeeper);
+          if (bookkeeperIndex < 0) {
+            bookkeeper = defaultBookkeeper;
+            repaired = true;
+          } else {
+            bookkeeper = bookkeepers[bookkeeperIndex];
+            if (rawBookkeeper !== bookkeeper) {
+              repaired = true;
+            }
+          }
+        } else if (rawBookkeeper !== '') {
+          repaired = true;
+        }
+      }
+
       if (repaired) {
         result.repaired += 1;
       }
-      result.entries.push({
+      var entry = {
         id: id,
         amount: amount,
         category: category,
         date: date,
         note: note
-      });
+      };
+      if (bookkeeper !== '') {
+        entry.bookkeeper = bookkeeper;
+      }
+      result.entries.push(entry);
     }
 
     return result;
@@ -738,17 +1241,21 @@
 
   /**
    * 校验表单草稿。
-   * @param {{amount?: *, category?: string, date?: string, note?: string}} draft
-   * @param {Array|{categories?: Array, defaultCategory?: string}} [options]
-   *        分类列表；缺省时使用默认分类。
+   * @param {{amount?: *, category?: string, date?: string, note?: string,
+   *          bookkeeper?: string}} draft
+   * @param {Array|{categories?: Array, defaultCategory?: string,
+   *          bookkeepers?: Array, defaultBookkeeper?: string}} [options]
+   *        分类与记账人列表；缺省时使用默认值。
    * @returns {{ok: boolean, errors: Object, value: null|{amount:number,
-   *            category:string, date:string, note:string}}}
+   *            category:string, date:string, note:string, bookkeeper?:string}}}
    */
   function validateDraft(draft, options) {
     var data = draft || {};
     var errors = {};
     var categoryOptions = resolveCategoryOptions(options);
     var categories = categoryOptions.categories;
+    var bookkeeperOptions = resolveBookkeeperOptions(options);
+    var bookkeepers = bookkeeperOptions.bookkeepers;
 
     var parsed = parseAmountToCents(data.amount);
     if (!parsed.ok) {
@@ -780,13 +1287,31 @@
       errors.note = 'too-long';
     }
 
+    var bookkeeper = data.bookkeeper;
+    if (bookkeeper === undefined || bookkeeper === null || bookkeeper === '') {
+      bookkeeper = bookkeeperOptions.defaultBookkeeper;
+    } else {
+      var bookkeeperIndex = findBookkeeper(bookkeepers, bookkeeper);
+      if (bookkeeperIndex < 0) {
+        errors.bookkeeper = 'invalid';
+      } else {
+        bookkeeper = bookkeepers[bookkeeperIndex];
+      }
+    }
+
     var ok = Object.keys(errors).length === 0;
+    var value = null;
+    if (ok) {
+      value = { amount: parsed.cents, category: category, date: date, note: note };
+      // 保持旧调用的返回结构不变：只有调用方传入记账人时才带这个字段。
+      if (data.bookkeeper !== undefined) {
+        value.bookkeeper = bookkeeper;
+      }
+    }
     return {
       ok: ok,
       errors: errors,
-      value: ok
-        ? { amount: parsed.cents, category: category, date: date, note: note }
-        : null
+      value: value
     };
   }
 
@@ -896,11 +1421,19 @@
     STORAGE_VERSION: STORAGE_VERSION,
     CATEGORY_STORAGE_KEY: CATEGORY_STORAGE_KEY,
     CATEGORY_STORAGE_VERSION: CATEGORY_STORAGE_VERSION,
+    BOOKKEEPER_STORAGE_KEY: BOOKKEEPER_STORAGE_KEY,
+    BOOKKEEPER_STORAGE_VERSION: BOOKKEEPER_STORAGE_VERSION,
     CATEGORIES: CATEGORIES,
     DEFAULT_CATEGORIES: DEFAULT_CATEGORIES,
     DEFAULT_CATEGORY: DEFAULT_CATEGORY,
+    DEFAULT_BOOKKEEPERS: DEFAULT_BOOKKEEPERS,
+    DEFAULT_BOOKKEEPER: DEFAULT_BOOKKEEPER,
+    UNASSIGNED_BOOKKEEPER_LABEL: UNASSIGNED_BOOKKEEPER_LABEL,
+    BOOKKEEPER_FILTER_UNASSIGNED: BOOKKEEPER_FILTER_UNASSIGNED,
     MAX_CATEGORY_NAME_LENGTH: MAX_CATEGORY_NAME_LENGTH,
     MAX_CATEGORY_COUNT: MAX_CATEGORY_COUNT,
+    MAX_BOOKKEEPER_NAME_LENGTH: MAX_BOOKKEEPER_NAME_LENGTH,
+    MAX_BOOKKEEPER_COUNT: MAX_BOOKKEEPER_COUNT,
     MAX_AMOUNT_CENTS: MAX_AMOUNT_CENTS,
     MAX_NOTE_LENGTH: MAX_NOTE_LENGTH,
     normalizeCategoryName: normalizeCategoryName,
@@ -918,6 +1451,22 @@
     sanitizeCategories: sanitizeCategories,
     loadCategories: loadCategories,
     saveCategories: saveCategories,
+    normalizeBookkeeperName: normalizeBookkeeperName,
+    bookkeeperKey: bookkeeperKey,
+    findBookkeeper: findBookkeeper,
+    resolveDefaultBookkeeper: resolveDefaultBookkeeper,
+    resolveBookkeeperOptions: resolveBookkeeperOptions,
+    validateBookkeeperName: validateBookkeeperName,
+    addBookkeeper: addBookkeeper,
+    renameBookkeeper: renameBookkeeper,
+    removeBookkeeper: removeBookkeeper,
+    countEntriesUsingBookkeeper: countEntriesUsingBookkeeper,
+    renameBookkeeperInEntries: renameBookkeeperInEntries,
+    normalizeEntryBookkeeper: normalizeEntryBookkeeper,
+    sanitizeBookkeepers: sanitizeBookkeepers,
+    loadBookkeepers: loadBookkeepers,
+    saveBookkeepers: saveBookkeepers,
+    filterEntriesByBookkeeper: filterEntriesByBookkeeper,
     formatCents: formatCents,
     parseAmountToCents: parseAmountToCents,
     todayString: todayString,

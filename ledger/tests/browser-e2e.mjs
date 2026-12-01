@@ -269,7 +269,9 @@ const SNAPSHOT_EXPRESSION = `(() => {
       amountCents: Number(node.dataset.amount),
       amountText: node.querySelector('.entry-amount').textContent,
       date: node.querySelector('.entry-date').textContent,
-      note: node.querySelector('.entry-note').textContent
+      note: node.querySelector('.entry-note').textContent,
+      bookkeeper: node.dataset.bookkeeper || '',
+      bookkeeperText: node.querySelector('.entry-bookkeeper') ? node.querySelector('.entry-bookkeeper').textContent : ''
     })),
     stats: Array.from(document.querySelectorAll('#stats .stat')).map((node) => ({
       category: node.dataset.category,
@@ -294,6 +296,11 @@ const SNAPSHOT_EXPRESSION = `(() => {
       text: document.getElementById('category-field-error').textContent,
       ariaInvalid: document.getElementById('category').getAttribute('aria-invalid')
     },
+    bookkeeperFieldError: {
+      hidden: document.getElementById('bookkeeper-field-error').hidden,
+      text: document.getElementById('bookkeeper-field-error').textContent,
+      ariaInvalid: document.getElementById('bookkeeper').getAttribute('aria-invalid')
+    },
     noteError: {
       hidden: document.getElementById('note-error').hidden,
       text: document.getElementById('note-error').textContent,
@@ -305,8 +312,17 @@ const SNAPSHOT_EXPRESSION = `(() => {
     formPresent: !!document.getElementById('entry-form'),
     categorySelectValue: document.getElementById('category').value,
     categoryOptions: Array.from(document.getElementById('category').options).map((option) => option.value),
+    bookkeeperSelectValue: document.getElementById('bookkeeper').value,
+    bookkeeperOptions: Array.from(document.getElementById('bookkeeper').options).map((option) => option.value),
     filterValue: document.getElementById('filter-category').value,
     filterOptions: Array.from(document.getElementById('filter-category').options).map((option) => option.value),
+    filterBookkeeperValue: document.getElementById('filter-bookkeeper').value,
+    filterBookkeeperOptions: Array.from(document.getElementById('filter-bookkeeper').options).map(
+      (option) => option.value
+    ),
+    filterBookkeeperTexts: Array.from(document.getElementById('filter-bookkeeper').options).map(
+      (option) => option.textContent
+    ),
     listCount: document.getElementById('list-count').textContent,
     settingsVisible: !document.getElementById('settings-backdrop').hidden,
     settingsEntry: !!document.getElementById('settings-open'),
@@ -324,7 +340,26 @@ const SNAPSHOT_EXPRESSION = `(() => {
       hidden: document.getElementById('category-error').hidden,
       text: document.getElementById('category-error').textContent
     },
-    categoryStored: localStorage.getItem(window.LedgerCore.CATEGORY_STORAGE_KEY)
+    categoryStored: localStorage.getItem(window.LedgerCore.CATEGORY_STORAGE_KEY),
+    settingsTab: document.querySelector('.settings-tab.is-active')
+      ? document.querySelector('.settings-tab.is-active').id
+      : null,
+    bookkeeperPanelVisible: !document.getElementById('bookkeeper-panel').hidden,
+    settingsBookkeepers: Array.from(document.querySelectorAll('#bookkeeper-list .bookkeeper-row')).map((row) => {
+      const errorNode = row.querySelector('.category-row-error');
+      return {
+        name: row.dataset.bookkeeper,
+        usage: row.querySelector('.category-usage') ? row.querySelector('.category-usage').textContent : '',
+        isDefault: !!row.querySelector('.category-badge'),
+        editing: !!row.querySelector('.rename-input'),
+        error: errorNode && !errorNode.hidden ? errorNode.textContent : ''
+      };
+    }),
+    bookkeeperError: {
+      hidden: document.getElementById('bookkeeper-error').hidden,
+      text: document.getElementById('bookkeeper-error').textContent
+    },
+    bookkeeperStored: localStorage.getItem(window.LedgerCore.BOOKKEEPER_STORAGE_KEY)
   };
 })()`;
 
@@ -332,12 +367,67 @@ async function snapshot(cdp) {
   return cdp.evaluate(SNAPSHOT_EXPRESSION);
 }
 
-async function addEntry(cdp, amount, category, note = '') {
+async function addEntry(cdp, amount, category, note = '', bookkeeper = null) {
+  const bookkeeperAssignment =
+    bookkeeper === null
+      ? ''
+      : 'document.getElementById(\'bookkeeper\').value = ' + JSON.stringify(bookkeeper) + ';';
   await cdp.evaluate(`(() => {
     document.getElementById('amount').value = ${JSON.stringify(amount)};
     document.getElementById('category').value = ${JSON.stringify(category)};
+    ${bookkeeperAssignment}
     document.getElementById('note').value = ${JSON.stringify(note)};
     document.getElementById('entry-form').requestSubmit();
+    return true;
+  })()`);
+}
+
+async function openBookkeeperTab(cdp) {
+  await cdp.evaluate(`(() => {
+    document.getElementById('tab-bookkeepers').click();
+    return true;
+  })()`);
+}
+
+async function addBookkeeper(cdp, name) {
+  await cdp.evaluate(`(() => {
+    const input = document.getElementById('new-bookkeeper');
+    input.value = ${JSON.stringify(name)};
+    document.getElementById('bookkeeper-add-form').requestSubmit();
+    return true;
+  })()`);
+}
+
+async function clickBookkeeperAction(cdp, name, action) {
+  await cdp.evaluate(`(() => {
+    const row = Array.from(document.querySelectorAll('#bookkeeper-list .bookkeeper-row')).find(
+      (node) => node.dataset.bookkeeper === ${JSON.stringify(name)}
+    );
+    if (!row) throw new Error('未找到记账人行：' + ${JSON.stringify(name)});
+    const button = row.querySelector('button[data-action=${action}]');
+    if (!button) throw new Error('未找到记账人操作按钮：${action}');
+    button.click();
+    return true;
+  })()`);
+}
+
+async function renameBookkeeper(cdp, from, to) {
+  await clickBookkeeperAction(cdp, from, 'rename');
+  await cdp.evaluate(`(() => {
+    const input = document.querySelector('#bookkeeper-list .rename-input');
+    if (!input) throw new Error('未进入记账人改名状态');
+    input.value = ${JSON.stringify(to)};
+    const row = input.closest('.bookkeeper-row');
+    row.querySelector('button[data-action="save"]').click();
+    return true;
+  })()`);
+}
+
+async function selectBookkeeperFilter(cdp, value) {
+  await cdp.evaluate(`(() => {
+    const select = document.getElementById('filter-bookkeeper');
+    select.value = ${JSON.stringify(value)};
+    select.dispatchEvent(new Event('change', { bubbles: true }));
     return true;
   })()`);
 }
@@ -1055,6 +1145,488 @@ async function main() {
     await addEntry(cdp, '0.2', '餐饮', '加餐');
     view = await snapshot(cdp);
     check('#2 0.1 + 0.2 合计仍为 0.30', view.total === '0.30', view.total);
+
+    // ---------- #11：记账人 ----------
+    await cdp.evaluate('localStorage.clear(); true');
+    await reloadPage(cdp);
+    view = await snapshot(cdp);
+    check(
+      '#11 默认记账人「我」进入表单并选中',
+      view.bookkeeperOptions.join(',') === '我' && view.bookkeeperSelectValue === '我',
+      view.bookkeeperOptions.join(',') + '/' + view.bookkeeperSelectValue
+    );
+    check(
+      '#11 明细筛选默认全部记账人',
+      view.filterBookkeeperValue === '' && view.filterBookkeeperTexts[0] === '全部记账人',
+      view.filterBookkeeperTexts.join(',')
+    );
+
+    await openSettings(cdp);
+    view = await snapshot(cdp);
+    check(
+      '#11 设置弹层默认显示分类标签',
+      view.settingsTab === 'tab-categories' && view.bookkeeperPanelVisible === false,
+      view.settingsTab
+    );
+
+    await openBookkeeperTab(cdp);
+    view = await snapshot(cdp);
+    check(
+      '#11 记账人标签页展示默认记账人',
+      view.bookkeeperPanelVisible &&
+        view.settingsTab === 'tab-bookkeepers' &&
+        view.settingsBookkeepers.length === 1 &&
+        view.settingsBookkeepers[0].name === '我',
+      view.settingsTab + '/' + view.settingsBookkeepers.map((row) => row.name).join(',')
+    );
+    check(
+      '#11 默认记账人带默认标记',
+      !!view.settingsBookkeepers.find((row) => row.name === '我' && row.isDefault)
+    );
+
+    await addBookkeeper(cdp, '   ');
+    view = await snapshot(cdp);
+    check(
+      '#11 空记账人名被拒并提示中文',
+      !view.bookkeeperError.hidden && view.bookkeeperError.text === '记账人名称不能为空。',
+      view.bookkeeperError.text
+    );
+    check('#11 空记账名不写入', view.settingsBookkeepers.length === 1, view.settingsBookkeepers.length);
+
+    await addBookkeeper(cdp, '　我　');
+    view = await snapshot(cdp);
+    check(
+      '#11 全角空格重复记账人名被拒',
+      !view.bookkeeperError.hidden && view.bookkeeperError.text === '已存在同名记账人。',
+      view.bookkeeperError.text
+    );
+    check('#11 重复记账名不写入', view.settingsBookkeepers.length === 1, view.settingsBookkeepers.length);
+
+    await addBookkeeper(cdp, '一'.repeat(13));
+    view = await snapshot(cdp);
+    check(
+      '#11 超长记账人名被拒并提示中文',
+      !view.bookkeeperError.hidden && view.bookkeeperError.text === '记账人名称不能超过 12 个字符。',
+      view.bookkeeperError.text
+    );
+    check('#11 超长记账名不写入', view.settingsBookkeepers.length === 1, view.settingsBookkeepers.length);
+
+    await addBookkeeper(cdp, '小明');
+    view = await snapshot(cdp);
+    check(
+      '#11 新增记账人出现在设置列表',
+      view.settingsBookkeepers.map((row) => row.name).includes('小明'),
+      view.settingsBookkeepers.map((row) => row.name).join(',')
+    );
+    check('#11 新增记账人出现在表单下拉', view.bookkeeperOptions.includes('小明'), view.bookkeeperOptions.join(','));
+    check(
+      '#11 新增记账人出现在筛选下拉',
+      view.filterBookkeeperOptions.includes('小明'),
+      view.filterBookkeeperOptions.join(',')
+    );
+    check('#11 新增记账人后弹出提示', view.toastVisible && view.toastText.includes('已添加记账人'), view.toastText);
+    check(
+      '#11 记账人配置带版本号并写入存储',
+      JSON.parse(view.bookkeeperStored).version === 1 &&
+        JSON.parse(view.bookkeeperStored).bookkeepers.includes('小明') &&
+        JSON.parse(view.bookkeeperStored).default === '我',
+      view.bookkeeperStored
+    );
+
+    await addBookkeeper(cdp, '小红');
+    await addBookkeeper(cdp, '临时');
+    view = await snapshot(cdp);
+    check('#11 记账人列表累计 4 项', view.settingsBookkeepers.length === 4, view.settingsBookkeepers.length);
+    await closeSettings(cdp);
+
+    await addEntry(cdp, '10.00', '餐饮', '早餐', '小明');
+    await addEntry(cdp, '20.00', '交通', '地铁', '我');
+    view = await snapshot(cdp);
+    check(
+      '#11 记账时按所选记账人写入',
+      view.rows.length === 2 &&
+        view.rows.some((row) => row.amountCents === 1000 && row.bookkeeper === '小明') &&
+        view.rows.some((row) => row.amountCents === 2000 && row.bookkeeper === '我'),
+      view.rows.map((row) => row.amountCents + ':' + row.bookkeeper).join(',')
+    );
+    check(
+      '#11 明细显示每条记录的记账人',
+      view.rows.some((row) => row.bookkeeperText === '记账人 小明') &&
+        view.rows.some((row) => row.bookkeeperText === '记账人 我'),
+      view.rows.map((row) => row.bookkeeperText).join(',')
+    );
+    check(
+      '#11 记账人字段随记录持久化',
+      JSON.parse(view.stored).entries.filter((item) => item.bookkeeper === '小明').length === 1 &&
+        JSON.parse(view.stored).entries.filter((item) => item.bookkeeper === '我').length === 1,
+      view.stored
+    );
+
+    // 普通撤销恢复仍保留记账人
+    await cdp.evaluate(`(() => {
+      const button = document.querySelector('.entry[data-amount="2000"] button[data-action="delete"]');
+      if (!button) throw new Error('未找到待删除记录');
+      button.click();
+      return true;
+    })()`);
+    view = await snapshot(cdp);
+    check('#11 删除记录后出现撤销', view.toastVisible && view.undoVisible && view.rows.length === 1, view.toastText);
+    await cdp.evaluate("document.getElementById('toast-undo').click(); true");
+    view = await snapshot(cdp);
+    check(
+      '#11 撤销后记录与记账人一起恢复',
+      view.rows.length === 2 &&
+        view.rows.some((row) => row.amountCents === 2000 && row.bookkeeper === '我') &&
+        view.total === '30.00',
+      view.total + '/' + view.rows.map((row) => row.bookkeeper).join(',')
+    );
+
+    // 记账人选择失效时给出中文提示并聚焦该选择框
+    await cdp.evaluate(`(() => {
+      const select = document.getElementById('bookkeeper');
+      const option = document.createElement('option');
+      option.value = '幽灵记账人';
+      option.textContent = '幽灵记账人';
+      select.appendChild(option);
+      select.value = '幽灵记账人';
+      document.getElementById('amount').value = '1';
+      document.getElementById('entry-form').requestSubmit();
+      return true;
+    })()`);
+    view = await snapshot(cdp);
+    check(
+      '#11 无效记账人显示中文错误提示',
+      !view.bookkeeperFieldError.hidden &&
+        view.bookkeeperFieldError.text === '请选择有效的记账人。',
+      view.bookkeeperFieldError.text
+    );
+    check(
+      '#11 无效记账人聚焦到记账人选择框',
+      view.focusedId === 'bookkeeper' && view.bookkeeperFieldError.ariaInvalid === 'true',
+      view.focusedId
+    );
+    check('#11 无效记账人不新增记录', view.rows.length === 2 && view.total === '30.00', view.total);
+    await cdp.evaluate("document.getElementById('bookkeeper').value = '我'; true");
+
+    await selectBookkeeperFilter(cdp, '小明');
+    view = await snapshot(cdp);
+    check(
+      '#11 按记账人筛选只显示该记账人的记录',
+      view.filterBookkeeperValue === '小明' && view.rows.length === 1 && view.rows[0].bookkeeper === '小明',
+      view.filterBookkeeperValue + '/' + view.rows.length
+    );
+    check('#11 按记账人筛选后计数正确', view.listCount === '1 / 2 笔记录', view.listCount);
+    await selectBookkeeperFilter(cdp, '');
+    view = await snapshot(cdp);
+    check('#11 清除记账人筛选后恢复全部记录', view.filterBookkeeperValue === '' && view.rows.length === 2);
+
+    await openSettings(cdp);
+    await openBookkeeperTab(cdp);
+    await renameBookkeeper(cdp, '小明', '小李');
+    view = await snapshot(cdp);
+    check(
+      '#11 改名后设置列表显示新名',
+      view.settingsBookkeepers.map((row) => row.name).includes('小李') &&
+        !view.settingsBookkeepers.map((row) => row.name).includes('小明'),
+      view.settingsBookkeepers.map((row) => row.name).join(',')
+    );
+    check(
+      '#11 改名后表单与筛选下拉同步',
+      view.bookkeeperOptions.includes('小李') &&
+        !view.bookkeeperOptions.includes('小明') &&
+        view.filterBookkeeperOptions.includes('小李'),
+      view.bookkeeperOptions.join(',')
+    );
+    check(
+      '#11 改名后历史记录显示新名',
+      view.rows.some((row) => row.amountCents === 1000 && row.bookkeeper === '小李' && row.bookkeeperText === '记账人 小李'),
+      view.rows.map((row) => row.amountCents + ':' + row.bookkeeper).join(',')
+    );
+    check(
+      '#11 改名后记录与配置持久化新名',
+      JSON.parse(view.stored).entries.some((item) => item.amount === 1000 && item.bookkeeper === '小李') &&
+        JSON.parse(view.bookkeeperStored).bookkeepers.includes('小李'),
+      view.bookkeeperStored
+    );
+    check('#11 改名后提示', view.toastText.includes('已将「小明」改名为「小李」'), view.toastText);
+
+    await renameBookkeeper(cdp, '小李', ' 我 ');
+    view = await snapshot(cdp);
+    let bookkeeperRow = view.settingsBookkeepers.find((row) => row.name === '小李');
+    check(
+      '#11 改成已有记账人被拒',
+      !!bookkeeperRow && bookkeeperRow.error === '已存在同名记账人。',
+      bookkeeperRow && bookkeeperRow.error
+    );
+    check('#11 重名改名不影响历史记录', view.rows.some((row) => row.amountCents === 1000 && row.bookkeeper === '小李'));
+    await clickBookkeeperAction(cdp, '小李', 'cancel');
+
+    await renameBookkeeper(cdp, '小李', '   ');
+    view = await snapshot(cdp);
+    bookkeeperRow = view.settingsBookkeepers.find((row) => row.name === '小李');
+    check(
+      '#11 改成空记账名被拒',
+      !!bookkeeperRow && bookkeeperRow.error === '记账人名称不能为空。',
+      bookkeeperRow && bookkeeperRow.error
+    );
+    await clickBookkeeperAction(cdp, '小李', 'cancel');
+    await closeSettings(cdp);
+
+    await reloadPage(cdp);
+    view = await snapshot(cdp);
+    check(
+      '#11 刷新后记账人配置仍在',
+      view.bookkeeperOptions.join(',') === '我,小李,小红,临时' && view.bookkeeperSelectValue === '我',
+      view.bookkeeperOptions.join(',')
+    );
+    check(
+      '#11 刷新后记录与记账人仍在',
+      view.rows.length === 2 &&
+        view.rows.some((row) => row.amountCents === 1000 && row.bookkeeper === '小李') &&
+        view.rows.some((row) => row.amountCents === 2000 && row.bookkeeper === '我'),
+      view.rows.map((row) => row.amountCents + ':' + row.bookkeeper).join(',')
+    );
+
+    await openSettings(cdp);
+    await openBookkeeperTab(cdp);
+    await clickBookkeeperAction(cdp, '小红', 'delete');
+    view = await snapshot(cdp);
+    check(
+      '#11 删除未使用的记账人成功',
+      !view.settingsBookkeepers.map((row) => row.name).includes('小红'),
+      view.settingsBookkeepers.map((row) => row.name).join(',')
+    );
+    check(
+      '#11 删除后表单与筛选下拉同步消失',
+      !view.bookkeeperOptions.includes('小红') && !view.filterBookkeeperOptions.includes('小红')
+    );
+    check('#11 删除记账人提示', view.toastText.includes('已删除记账人「小红」'), view.toastText);
+
+    await clickBookkeeperAction(cdp, '小李', 'delete');
+    view = await snapshot(cdp);
+    bookkeeperRow = view.settingsBookkeepers.find((row) => row.name === '小李');
+    check(
+      '#11 删除使用中的记账人被拦下并提示笔数',
+      !!bookkeeperRow &&
+        bookkeeperRow.error.includes('还有 1 笔记录') &&
+        bookkeeperRow.error.includes('无法删除'),
+      bookkeeperRow && bookkeeperRow.error
+    );
+    check(
+      '#11 使用中的记账人及其记录保留',
+      view.settingsBookkeepers.map((row) => row.name).includes('小李') &&
+        view.rows.some((row) => row.bookkeeper === '小李')
+    );
+
+    // 撤销窗口内改名/删除记账人：撤销条应消失，避免恢复出过期记账人
+    await cdp.evaluate(`(() => {
+      const button = document.querySelector('.entry[data-amount="2000"] button[data-action="delete"]');
+      if (!button) throw new Error('未找到待删除记录');
+      button.click();
+      return true;
+    })()`);
+    view = await snapshot(cdp);
+    check('#11 删除记录后提供撤销', view.toastVisible && view.undoVisible && view.total === '10.00', view.total);
+    await renameBookkeeper(cdp, '小李', '小李子');
+    view = await snapshot(cdp);
+    check(
+      '#11 改名记账人后撤销条消失',
+      !view.undoVisible && view.toastText.includes('改名为'),
+      view.undoVisible + '/' + view.toastText
+    );
+    check(
+      '#11 改名后历史记录显示最新名字',
+      view.rows.some((row) => row.amountCents === 1000 && row.bookkeeper === '小李子'),
+      view.rows.map((row) => row.bookkeeper).join(',')
+    );
+    await closeSettings(cdp);
+
+    await cdp.evaluate(`(() => {
+      const button = document.querySelector('#entry-list .entry button[data-action="delete"]');
+      if (!button) throw new Error('未找到待删除记录');
+      button.click();
+      return true;
+    })()`);
+    view = await snapshot(cdp);
+    check('#11 删除最后一笔后出现撤销', view.toastVisible && view.undoVisible && view.total === '0.00', view.total);
+    await openSettings(cdp);
+    await openBookkeeperTab(cdp);
+    await clickBookkeeperAction(cdp, '临时', 'delete');
+    view = await snapshot(cdp);
+    check(
+      '#11 删除记账人后撤销条消失',
+      !view.undoVisible && view.toastText.includes('已删除记账人'),
+      view.undoVisible + '/' + view.toastText
+    );
+    check('#11 临时记账人已删除', !view.settingsBookkeepers.map((row) => row.name).includes('临时'));
+
+    await clickBookkeeperAction(cdp, '小李子', 'delete');
+    view = await snapshot(cdp);
+    check(
+      '#11 无记录使用的记账人可继续删除',
+      view.settingsBookkeepers.map((row) => row.name).join(',') === '我',
+      view.settingsBookkeepers.map((row) => row.name).join(',')
+    );
+    await clickBookkeeperAction(cdp, '我', 'delete');
+    view = await snapshot(cdp);
+    bookkeeperRow = view.settingsBookkeepers.find((row) => row.name === '我');
+    check(
+      '#11 删除最后一个记账人被拒并提示',
+      !!bookkeeperRow && bookkeeperRow.error === '至少要保留一个记账人。',
+      bookkeeperRow && bookkeeperRow.error
+    );
+    check(
+      '#11 最后一个记账人仍保留且表单有选项',
+      view.settingsBookkeepers.length === 1 &&
+        view.bookkeeperOptions.join(',') === '我' &&
+        view.bookkeeperSelectValue === '我',
+      view.bookkeeperOptions.join(',')
+    );
+    await closeSettings(cdp);
+
+    // 旧数据没有记账人：显示未指定，不参与改名/删除统计，合计与分类统计不变
+    const unassignedEntries = [
+      { id: 'old-1', amount: 1234, category: '餐饮', date: '2026-12-01', note: '旧记录' },
+      { id: 'new-1', amount: 1000, category: '交通', date: '2026-12-01', note: '新记录', bookkeeper: '我' }
+    ];
+    await cdp.evaluate(`(() => {
+      localStorage.setItem(
+        window.LedgerCore.BOOKKEEPER_STORAGE_KEY,
+        ${JSON.stringify(JSON.stringify({ version: 1, bookkeepers: ['我', '小明'], default: '我' }))}
+      );
+      localStorage.setItem(
+        window.LedgerCore.STORAGE_KEY,
+        ${JSON.stringify(JSON.stringify(unassignedEntries))}
+      );
+      return true;
+    })()`);
+    await reloadPage(cdp);
+    view = await snapshot(cdp);
+    const oldRow = view.rows.find((row) => row.id === 'old-1');
+    check(
+      '#11 旧记录没有记账人时显示未指定',
+      !!oldRow && oldRow.bookkeeper === '' && oldRow.bookkeeperText === '未指定',
+      oldRow && oldRow.bookkeeperText
+    );
+    check('#11 旧记录不影响合计', view.total === '22.34', view.total);
+    check(
+      '#11 旧记录不影响分类统计',
+      sameStats(view.stats, { 餐饮: 1234, 交通: 1000 }),
+      JSON.stringify(statsMap(view.stats))
+    );
+    check(
+      '#11 存在未指定记录时筛选提供未指定',
+      view.filterBookkeeperOptions.includes('__unassigned__') &&
+        view.filterBookkeeperTexts.includes('未指定'),
+      view.filterBookkeeperTexts.join(',')
+    );
+    await selectBookkeeperFilter(cdp, '__unassigned__');
+    view = await snapshot(cdp);
+    check(
+      '#11 筛选未指定只显示旧记录',
+      view.filterBookkeeperValue === '__unassigned__' && view.rows.length === 1 && view.rows[0].id === 'old-1',
+      view.filterBookkeeperValue + '/' + view.rows.length
+    );
+    await selectBookkeeperFilter(cdp, '');
+
+    await openSettings(cdp);
+    await openBookkeeperTab(cdp);
+    await clickBookkeeperAction(cdp, '小明', 'delete');
+    view = await snapshot(cdp);
+    check(
+      '#11 未指定记录不参与删除统计',
+      !view.settingsBookkeepers.map((row) => row.name).includes('小明') && view.rows.length === 2,
+      view.settingsBookkeepers.map((row) => row.name).join(',')
+    );
+    await renameBookkeeper(cdp, '我', '本人');
+    view = await snapshot(cdp);
+    check(
+      '#11 改名不影响未指定的旧记录',
+      view.rows.some((row) => row.id === 'new-1' && row.bookkeeper === '本人') &&
+        view.rows.some((row) => row.id === 'old-1' && row.bookkeeper === '' && row.bookkeeperText === '未指定'),
+      view.rows.map((row) => row.id + ':' + row.bookkeeper).join(',')
+    );
+    await closeSettings(cdp);
+
+    // 坏记账人配置回退默认记账人
+    await cdp.evaluate(
+      "localStorage.setItem(window.LedgerCore.BOOKKEEPER_STORAGE_KEY, JSON.stringify({version:1,bookkeepers:[]})); true"
+    );
+    await reloadPage(cdp);
+    view = await snapshot(cdp);
+    check(
+      '#11 空记账人列表回退默认记账人',
+      view.heading === '记账本' && view.bookkeeperOptions.join(',') === '我' && view.bookkeeperSelectValue === '我',
+      view.bookkeeperOptions.join(',')
+    );
+    check(
+      '#11 坏记账人配置提示可见',
+      view.bannerVisible && view.bannerText.includes('记账人设置无法读取'),
+      view.bannerText
+    );
+    check(
+      '#11 坏配置下记录仍展示且旧记录仍未指定',
+      view.rows.length === 2 && view.rows.some((row) => row.id === 'old-1' && row.bookkeeperText === '未指定'),
+      view.rows.map((row) => row.id + ':' + row.bookkeeper).join(',')
+    );
+
+    await cdp.evaluate(
+      "localStorage.setItem(window.LedgerCore.BOOKKEEPER_STORAGE_KEY, '{not valid json'); true"
+    );
+    await reloadPage(cdp);
+    view = await snapshot(cdp);
+    check(
+      '#11 损坏的记账人 JSON 不白屏',
+      view.heading === '记账本' &&
+        view.formPresent &&
+        view.bookkeeperOptions.join(',') === '我' &&
+        view.bannerText.includes('记账人设置无法读取'),
+      view.bannerText
+    );
+
+    // 420px 移动端可用
+    await cdp.send('Emulation.setDeviceMetricsOverride', {
+      width: 420,
+      height: 900,
+      deviceScaleFactor: 1,
+      mobile: true
+    });
+    await cdp.evaluate('localStorage.clear(); true');
+    await reloadPage(cdp);
+    await openSettings(cdp);
+    await openBookkeeperTab(cdp);
+    await delay(100);
+    const mobileBookkeeperView = await cdp.evaluate(`(() => {
+      const dialog = document.getElementById('settings-dialog');
+      const rect = dialog.getBoundingClientRect();
+      const input = document.getElementById('new-bookkeeper');
+      return {
+        open: !document.getElementById('settings-backdrop').hidden,
+        panelVisible: !document.getElementById('bookkeeper-panel').hidden,
+        width: rect.width,
+        inputWidth: input.getBoundingClientRect().width,
+        formSelectWidth: document.getElementById('bookkeeper').getBoundingClientRect().width,
+        scrollWidth: document.documentElement.scrollWidth,
+        rows: document.querySelectorAll('#bookkeeper-list .bookkeeper-row').length
+      };
+    })()`);
+    check(
+      '#11 420px 移动端记账人设置可用',
+      mobileBookkeeperView.open &&
+        mobileBookkeeperView.panelVisible &&
+        mobileBookkeeperView.width <= 420 &&
+        mobileBookkeeperView.inputWidth > 0 &&
+        mobileBookkeeperView.formSelectWidth > 0 &&
+        mobileBookkeeperView.rows === 1,
+      JSON.stringify(mobileBookkeeperView)
+    );
+    check(
+      '#11 420px 移动端记账人设置无横向溢出',
+      mobileBookkeeperView.scrollWidth <= 421,
+      mobileBookkeeperView.scrollWidth
+    );
+    await closeSettings(cdp);
+    await cdp.send('Emulation.clearDeviceMetricsOverride');
 
     check('页面无未捕获异常', pageErrors.length === 0, pageErrors.join(' | '));
 

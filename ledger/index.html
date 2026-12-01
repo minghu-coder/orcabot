@@ -22,7 +22,7 @@
         id="settings-open"
         type="button"
         aria-haspopup="dialog"
-        aria-controls="settings-dialog">分类设置</button>
+        aria-controls="settings-dialog">设置</button>
       <div class="total-card" aria-live="polite">
         <span class="total-label">合计支出</span>
         <span class="total-value"><span class="currency">¥</span><span id="total-amount">0.00</span></span>
@@ -78,6 +78,14 @@
         </div>
 
         <div class="field">
+          <label for="bookkeeper">记账人<span class="required" aria-hidden="true">*</span></label>
+          <select id="bookkeeper" name="bookkeeper" aria-describedby="bookkeeper-field-error" aria-required="true">
+            <option value="我">我</option>
+          </select>
+          <p class="field-error" id="bookkeeper-field-error" role="alert" hidden></p>
+        </div>
+
+        <div class="field">
           <label for="note">备注</label>
           <input id="note" name="note" type="text" maxlength="80" autocomplete="off" placeholder="可选，例如：午饭" aria-describedby="note-error">
           <p class="field-error" id="note-error" role="alert" hidden></p>
@@ -100,6 +108,10 @@
           <label class="visually-hidden" for="filter-category">按分类筛选</label>
           <select id="filter-category" class="filter-select">
             <option value="">全部类别</option>
+          </select>
+          <label class="visually-hidden" for="filter-bookkeeper">按记账人筛选</label>
+          <select id="filter-bookkeeper" class="filter-select">
+            <option value="">全部记账人</option>
           </select>
           <span class="list-count" id="list-count"></span>
         </div>
@@ -127,24 +139,61 @@
         <h2 id="settings-title">分类管理</h2>
         <p class="modal-hint" id="settings-hint">名称 1–12 个字符，最多 50 个分类，不能重名；有记录使用的分类不能删除。</p>
       </div>
-      <button class="modal-close" id="settings-close" type="button" aria-label="关闭分类管理">×</button>
+      <button class="modal-close" id="settings-close" type="button" aria-label="关闭设置">×</button>
     </header>
 
-    <form class="category-add" id="category-add-form" novalidate>
-      <div class="category-add-row">
-        <input
-          id="new-category"
-          type="text"
-          autocomplete="off"
-          placeholder="新分类名称（1–12 个字符）"
-          aria-label="新分类名称"
-          aria-describedby="category-error">
-        <button class="btn-secondary" type="submit">添加分类</button>
-      </div>
-      <p class="field-error" id="category-error" role="alert" hidden></p>
-    </form>
+    <div class="settings-tabs" role="tablist" aria-label="设置分类">
+      <button
+        class="settings-tab is-active"
+        id="tab-categories"
+        type="button"
+        role="tab"
+        aria-selected="true"
+        aria-controls="category-panel">分类</button>
+      <button
+        class="settings-tab"
+        id="tab-bookkeepers"
+        type="button"
+        role="tab"
+        aria-selected="false"
+        aria-controls="bookkeeper-panel">记账人</button>
+    </div>
 
-    <ul class="category-list" id="category-list"></ul>
+    <div id="category-panel" role="tabpanel" aria-labelledby="tab-categories">
+      <form class="category-add" id="category-add-form" novalidate>
+        <div class="category-add-row">
+          <input
+            id="new-category"
+            type="text"
+            autocomplete="off"
+            placeholder="新分类名称（1–12 个字符）"
+            aria-label="新分类名称"
+            aria-describedby="category-error">
+          <button class="btn-secondary" type="submit">添加分类</button>
+        </div>
+        <p class="field-error" id="category-error" role="alert" hidden></p>
+      </form>
+
+      <ul class="category-list" id="category-list"></ul>
+    </div>
+
+    <div id="bookkeeper-panel" role="tabpanel" aria-labelledby="tab-bookkeepers" hidden>
+      <form class="category-add" id="bookkeeper-add-form" novalidate>
+        <div class="category-add-row">
+          <input
+            id="new-bookkeeper"
+            type="text"
+            autocomplete="off"
+            placeholder="新记账人名称（1–12 个字符）"
+            aria-label="新记账人名称"
+            aria-describedby="bookkeeper-error">
+          <button class="btn-secondary" type="submit">添加记账人</button>
+        </div>
+        <p class="field-error" id="bookkeeper-error" role="alert" hidden></p>
+      </form>
+
+      <ul class="category-list bookkeeper-list" id="bookkeeper-list"></ul>
+    </div>
   </section>
 </div>
 
