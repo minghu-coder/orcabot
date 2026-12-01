@@ -61,6 +61,7 @@
     categoryFieldError: document.getElementById('category-field-error'),
     bookkeeper: document.getElementById('bookkeeper'),
     bookkeeperFieldError: document.getElementById('bookkeeper-field-error'),
+    mood: document.getElementById('mood'),
     date: document.getElementById('date'),
     dateError: document.getElementById('date-error'),
     note: document.getElementById('note'),
@@ -80,6 +81,7 @@
     toastUndo: document.getElementById('toast-undo'),
     filterCategory: document.getElementById('filter-category'),
     filterBookkeeper: document.getElementById('filter-bookkeeper'),
+    filterMood: document.getElementById('filter-mood'),
     settingsOpen: document.getElementById('settings-open'),
     settingsBackdrop: document.getElementById('settings-backdrop'),
     settingsClose: document.getElementById('settings-close'),
@@ -108,6 +110,7 @@
     defaultBookkeeper: Core.DEFAULT_BOOKKEEPER,
     filter: '',
     filterBookkeeper: '',
+    filterMood: '',
     editingCategory: null,
     editingBookkeeper: null,
     settingsTab: 'categories',
@@ -769,17 +772,72 @@
     elements.filterBookkeeper.value = state.filterBookkeeper;
   }
 
+  /**
+   * 重建表单心情下拉。选项固定，「未记录」用空值表示。
+   * @param {string} [preferred] 期望选中的内部值
+   * @returns {string} 实际选中的内部值，空字符串表示未记录
+   */
+  function renderMoodSelect(preferred) {
+    var wanted = typeof preferred === 'string' ? preferred : elements.mood.value;
+    var selected = Core.normalizeMood(wanted);
+    var fragment = document.createDocumentFragment();
+    var none = document.createElement('option');
+    none.value = '';
+    none.textContent = Core.UNRECORDED_MOOD_LABEL;
+    fragment.appendChild(none);
+    Core.MOODS.forEach(function (mood) {
+      var option = document.createElement('option');
+      option.value = mood.value;
+      option.textContent = mood.emoji + ' ' + mood.label;
+      fragment.appendChild(option);
+    });
+    elements.mood.textContent = '';
+    elements.mood.appendChild(fragment);
+    elements.mood.value = selected;
+    return selected;
+  }
+
+  /**
+   * 重建明细的心情筛选下拉：全部 / 未记录 / 四种心情。
+   * @param {string} [preferred]
+   * @returns {string} 当前筛选值，空字符串表示全部
+   */
+  function renderMoodFilterOptions(preferred) {
+    var wanted = typeof preferred === 'string' ? preferred : state.filterMood;
+    var valid =
+      wanted === '' ||
+      wanted === Core.MOOD_FILTER_UNRECORDED ||
+      Core.normalizeMood(wanted) !== '';
+    state.filterMood = valid ? wanted : '';
+
+    var fragment = document.createDocumentFragment();
+    var all = document.createElement('option');
+    all.value = '';
+    all.textContent = '全部心情';
+    fragment.appendChild(all);
+    var unrecorded = document.createElement('option');
+    unrecorded.value = Core.MOOD_FILTER_UNRECORDED;
+    unrecorded.textContent = Core.UNRECORDED_MOOD_LABEL;
+    fragment.appendChild(unrecorded);
+    Core.MOODS.forEach(function (mood) {
+      var option = document.createElement('option');
+      option.value = mood.value;
+      option.textContent = mood.emoji + ' ' + mood.label;
+      fragment.appendChild(option);
+    });
+    elements.filterMood.textContent = '';
+    elements.filterMood.appendChild(fragment);
+    elements.filterMood.value = state.filterMood;
+  }
+
   function renderList() {
     var fragment = document.createDocumentFragment();
     elements.list.textContent = '';
-    var visible = state.filter
-      ? state.entries.filter(function (entry) {
-          return entry.category === state.filter;
-        })
-      : state.entries;
-    if (state.filterBookkeeper) {
-      visible = Core.filterEntriesByBookkeeper(visible, state.filterBookkeeper);
-    }
+    var visible = Core.filterEntries(state.entries, {
+      category: state.filter,
+      bookkeeper: state.filterBookkeeper,
+      mood: state.filterMood
+    });
 
     visible.forEach(function (entry) {
       var item = el('li', 'entry');
@@ -787,6 +845,7 @@
       item.dataset.category = entry.category;
       item.dataset.amount = String(entry.amount);
       item.dataset.bookkeeper = entry.bookkeeper || '';
+      item.dataset.mood = entry.mood || '';
 
       var dot = el('span', 'cat-dot cat-' + categorySlug(entry.category));
 
@@ -798,6 +857,7 @@
       var meta = el('div', 'entry-meta');
       meta.appendChild(el('span', 'entry-date', entry.date));
       meta.appendChild(el('span', 'entry-bookkeeper', entry.bookkeeper ? '记账人 ' + entry.bookkeeper : UNASSIGNED_LABEL));
+      meta.appendChild(el('span', 'entry-mood', Core.moodLabel(entry.mood)));
       meta.appendChild(el('span', 'entry-note', entry.note || '无备注'));
 
       body.appendChild(line);
@@ -821,8 +881,9 @@
     });
 
     elements.list.appendChild(fragment);
-    var filterActive = !!(state.filter || state.filterBookkeeper);
-    if (state.filter && state.filterBookkeeper) {
+    var activeFilters = [state.filter, state.filterBookkeeper, state.filterMood].filter(Boolean);
+    var filterActive = activeFilters.length > 0;
+    if (activeFilters.length > 1) {
       elements.listEmpty.textContent = '当前筛选下还没有记录。';
     } else if (state.filter) {
       elements.listEmpty.textContent = '「' + state.filter + '」下还没有记录。';
@@ -832,6 +893,8 @@
           ? UNASSIGNED_LABEL
           : state.filterBookkeeper;
       elements.listEmpty.textContent = '「' + bookkeeperFilterLabel + '」下还没有记录。';
+    } else if (state.filterMood) {
+      elements.listEmpty.textContent = '「' + Core.moodLabel(state.filterMood) + '」下还没有记录。';
     } else {
       elements.listEmpty.textContent = '还没有记录，先记一笔吧。';
     }
@@ -949,6 +1012,7 @@
         amount: elements.amount.value,
         category: elements.category.value,
         bookkeeper: elements.bookkeeper.value,
+        mood: elements.mood.value,
         date: elements.date.value,
         note: elements.note.value
       },
@@ -999,6 +1063,9 @@
     if (validation.value.bookkeeper) {
       entry.bookkeeper = validation.value.bookkeeper;
     }
+    if (validation.value.mood) {
+      entry.mood = validation.value.mood;
+    }
 
     state.entries.unshift(entry);
     persist();
@@ -1006,6 +1073,7 @@
 
     elements.amount.value = '';
     elements.note.value = '';
+    elements.mood.value = '';
     clearFieldErrors();
     elements.amount.focus();
     showToast('已记一笔 ' + entry.category + ' ¥' + Core.formatCents(entry.amount), null);
@@ -1157,6 +1225,8 @@
     renderFilterOptions('');
     renderBookkeeperSelect();
     renderBookkeeperFilterOptions('');
+    renderMoodSelect('');
+    renderMoodFilterOptions('');
 
     elements.form.addEventListener('submit', handleSubmit);
     elements.amount.addEventListener('input', function () {
@@ -1223,6 +1293,16 @@
           }));
       state.filterBookkeeper = valid ? value : '';
       elements.filterBookkeeper.value = state.filterBookkeeper;
+      renderList();
+    });
+    elements.filterMood.addEventListener('change', function () {
+      var value = elements.filterMood.value;
+      var valid =
+        value === '' ||
+        value === Core.MOOD_FILTER_UNRECORDED ||
+        Core.normalizeMood(value) !== '';
+      state.filterMood = valid ? value : '';
+      elements.filterMood.value = state.filterMood;
       renderList();
     });
 

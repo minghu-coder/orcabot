@@ -44,6 +44,21 @@
   var MAX_BOOKKEEPER_NAME_LENGTH = 12;
   var MAX_BOOKKEEPER_COUNT = 50;
 
+  // 心情是每笔记录的可选标签：固定四项，不支持自定义。
+  // 存内部值（happy/calm/...），展示层再映射成「😄 开心」这类文案，
+  // 以后改文案或换 emoji 不会影响已经存下来的记录。
+  var MOODS = Object.freeze([
+    Object.freeze({ value: 'happy', emoji: '😄', label: '开心' }),
+    Object.freeze({ value: 'calm', emoji: '🙂', label: '平静' }),
+    Object.freeze({ value: 'heartache', emoji: '😣', label: '心疼' }),
+    Object.freeze({ value: 'impulsive', emoji: '😡', label: '冲动' })
+  ]);
+  var MOOD_VALUES = Object.freeze(['happy', 'calm', 'heartache', 'impulsive']);
+  // 没有心情的旧记录（以及没有选择心情的新记录）统一展示为「未记录」。
+  var UNRECORDED_MOOD_LABEL = '未记录';
+  // 明细筛选里「未记录」的选项值；与心情内部值（happy 等）不会冲突。
+  var MOOD_FILTER_UNRECORDED = '__unrecorded__';
+
   // 单笔金额上限：9,999,999,999.99 元。防止异常输入撑爆安全整数。
   var MAX_AMOUNT_CENTS = 999999999999;
   var MAX_NOTE_LENGTH = 80;
@@ -1005,6 +1020,109 @@
     });
   }
 
+  /**
+   * 把任意来源的心情值规范化为内部值；缺失、非法值一律返回空字符串（未记录）。
+   * @param {*} raw
+   * @returns {string} happy | calm | heartache | impulsive | ''
+   */
+  function normalizeMood(raw) {
+    if (typeof raw !== 'string') {
+      return '';
+    }
+    var value = raw.trim();
+    return MOOD_VALUES.indexOf(value) >= 0 ? value : '';
+  }
+
+  /**
+   * 心情的展示文案：合法内部值返回「😄 开心」等，否则返回「未记录」。
+   * @param {*} raw
+   * @returns {string}
+   */
+  function moodLabel(raw) {
+    var value = normalizeMood(raw);
+    for (var i = 0; i < MOODS.length; i++) {
+      if (MOODS[i].value === value) {
+        return MOODS[i].emoji + ' ' + MOODS[i].label;
+      }
+    }
+    return UNRECORDED_MOOD_LABEL;
+  }
+
+  /**
+   * 按心情筛选记录（纯函数，不修改入参）。
+   * @param {Array} entries
+   * @param {string} filter 空字符串表示全部；MOOD_FILTER_UNRECORDED 表示未记录。
+   * @returns {Array}
+   */
+  function filterEntriesByMood(entries, filter) {
+    var list = Array.isArray(entries) ? entries : [];
+    if (filter === undefined || filter === null || filter === '') {
+      return list.slice();
+    }
+    if (filter === MOOD_FILTER_UNRECORDED) {
+      return list.filter(function (entry) {
+        return !entry || normalizeMood(entry.mood) === '';
+      });
+    }
+    var value = normalizeMood(filter);
+    if (value === '') {
+      // 未知的筛选值不匹配任何记录，避免把非法值当成「全部」。
+      return [];
+    }
+    return list.filter(function (entry) {
+      return !!entry && normalizeMood(entry.mood) === value;
+    });
+  }
+
+  /**
+   * 明细筛选：分类 × 记账人 × 心情同时生效（AND 关系，判断顺序不影响结果）。
+   * 每个筛选值为空字符串时表示不限制。
+   * @param {Array} entries
+   * @param {{category?: string, bookkeeper?: string, mood?: string}} [filters]
+   *        分类为名称；记账人为名称或 BOOKKEEPER_FILTER_UNASSIGNED；
+   *        心情为内部值或 MOOD_FILTER_UNRECORDED。
+   * @returns {Array}
+   */
+  function filterEntries(entries, filters) {
+    var list = Array.isArray(entries) ? entries : [];
+    var opts = isPlainObject(filters) ? filters : {};
+    var category = typeof opts.category === 'string' ? categoryKey(opts.category) : '';
+    var bookkeeper = typeof opts.bookkeeper === 'string' ? opts.bookkeeper : '';
+    var bookkeeperKeyValue = bookkeeperKey(bookkeeper);
+    var mood = typeof opts.mood === 'string' ? opts.mood : '';
+    var moodValue = normalizeMood(mood);
+    var wantUnrecordedMood = mood === MOOD_FILTER_UNRECORDED;
+
+    return list.filter(function (entry) {
+      if (!entry) {
+        return false;
+      }
+      if (category !== '' && categoryKey(entry.category) !== category) {
+        return false;
+      }
+      if (bookkeeper !== '') {
+        if (bookkeeper === BOOKKEEPER_FILTER_UNASSIGNED) {
+          if (bookkeeperKey(entry.bookkeeper) !== '') {
+            return false;
+          }
+        } else if (bookkeeperKeyValue !== '' && bookkeeperKey(entry.bookkeeper) !== bookkeeperKeyValue) {
+          return false;
+        }
+      }
+      if (mood !== '') {
+        var entryMood = normalizeMood(entry.mood);
+        if (wantUnrecordedMood) {
+          if (entryMood !== '') {
+            return false;
+          }
+        } else if (moodValue === '' || entryMood !== moodValue) {
+          return false;
+        }
+      }
+      return true;
+    });
+  }
+
   function pad2(value) {
     return String(value).padStart(2, '0');
   }
@@ -1154,6 +1272,10 @@
         }
       }
 
+      // 心情是可选字段：缺失、非法值都按「未记录」处理。
+      // 旧记录没有心情是正常的，既不算「自动修复」也不改写，避免刷新时反复动数据。
+      var mood = normalizeMood(item.mood);
+
       if (repaired) {
         result.repaired += 1;
       }
@@ -1166,6 +1288,9 @@
       };
       if (bookkeeper !== '') {
         entry.bookkeeper = bookkeeper;
+      }
+      if (mood !== '') {
+        entry.mood = mood;
       }
       result.entries.push(entry);
     }
@@ -1247,12 +1372,13 @@
   /**
    * 校验表单草稿。
    * @param {{amount?: *, category?: string, date?: string, note?: string,
-   *          bookkeeper?: string}} draft
+   *          bookkeeper?: string, mood?: string}} draft
    * @param {Array|{categories?: Array, defaultCategory?: string,
    *          bookkeepers?: Array, defaultBookkeeper?: string}} [options]
    *        分类与记账人列表；缺省时使用默认值。
    * @returns {{ok: boolean, errors: Object, value: null|{amount:number,
-   *            category:string, date:string, note:string, bookkeeper?:string}}}
+   *            category:string, date:string, note:string, bookkeeper?:string,
+   *            mood?:string}}}
    */
   function validateDraft(draft, options) {
     var data = draft || {};
@@ -1304,6 +1430,9 @@
       }
     }
 
+    // 心情完全可选：缺失或非法值都按「未记录」处理，不阻断提交。
+    var mood = normalizeMood(data.mood);
+
     var ok = Object.keys(errors).length === 0;
     var value = null;
     if (ok) {
@@ -1311,6 +1440,9 @@
       // 保持旧调用的返回结构不变：只有调用方传入记账人时才带这个字段。
       if (data.bookkeeper !== undefined) {
         value.bookkeeper = bookkeeper;
+      }
+      if (mood !== '') {
+        value.mood = mood;
       }
     }
     return {
@@ -1439,6 +1571,10 @@
     MAX_CATEGORY_COUNT: MAX_CATEGORY_COUNT,
     MAX_BOOKKEEPER_NAME_LENGTH: MAX_BOOKKEEPER_NAME_LENGTH,
     MAX_BOOKKEEPER_COUNT: MAX_BOOKKEEPER_COUNT,
+    MOODS: MOODS,
+    MOOD_VALUES: MOOD_VALUES,
+    UNRECORDED_MOOD_LABEL: UNRECORDED_MOOD_LABEL,
+    MOOD_FILTER_UNRECORDED: MOOD_FILTER_UNRECORDED,
     MAX_AMOUNT_CENTS: MAX_AMOUNT_CENTS,
     MAX_NOTE_LENGTH: MAX_NOTE_LENGTH,
     normalizeCategoryName: normalizeCategoryName,
@@ -1472,6 +1608,10 @@
     loadBookkeepers: loadBookkeepers,
     saveBookkeepers: saveBookkeepers,
     filterEntriesByBookkeeper: filterEntriesByBookkeeper,
+    normalizeMood: normalizeMood,
+    moodLabel: moodLabel,
+    filterEntriesByMood: filterEntriesByMood,
+    filterEntries: filterEntries,
     formatCents: formatCents,
     parseAmountToCents: parseAmountToCents,
     todayString: todayString,

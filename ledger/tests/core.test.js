@@ -1025,3 +1025,224 @@ test('#11 记账人保留名「未指定」新增与改名都被拒，正常名�
   assert.equal(renameNormal.name, '小明子');
   assert.equal(base[1], '小明', '原记账人列表不被修改');
 });
+
+test('#14 四种心情以内部值存取，未选/缺失/非法值都按未记录处理', () => {
+  assert.deepEqual(Core.MOOD_VALUES, ['happy', 'calm', 'heartache', 'impulsive']);
+  Core.MOOD_VALUES.forEach((value) => {
+    assert.equal(Core.normalizeMood(value), value);
+  });
+  assert.equal(Core.normalizeMood(null), '');
+  assert.equal(Core.normalizeMood(undefined), '');
+  assert.equal(Core.normalizeMood(123), '');
+  assert.equal(Core.normalizeMood('unknown'), '');
+  assert.equal(Core.normalizeMood(Core.MOOD_FILTER_UNRECORDED), '');
+  assert.equal(Core.MOOD_VALUES.includes(Core.MOOD_FILTER_UNRECORDED), false, '筛选值与心情内部值不冲突');
+
+  assert.equal(Core.moodLabel('happy'), '😄 开心');
+  assert.equal(Core.moodLabel('calm'), '🙂 平静');
+  assert.equal(Core.moodLabel('heartache'), '😣 心疼');
+  assert.equal(Core.moodLabel('impulsive'), '😡 冲动');
+  assert.equal(Core.moodLabel(''), Core.UNRECORDED_MOOD_LABEL);
+  assert.equal(Core.moodLabel(undefined), '未记录');
+  assert.equal(Core.moodLabel('unknown'), '未记录');
+
+  const happy = Core.validateDraft({ amount: '10', category: '餐饮', date: '2026-12-01', mood: 'happy' });
+  assert.equal(happy.ok, true);
+  assert.equal(happy.value.mood, 'happy');
+
+  // 不传心情、传空值、传非法值都不阻断提交，按未记录处理。
+  const omitted = Core.validateDraft({ amount: '10', category: '餐饮', date: '2026-12-01' });
+  assert.equal(omitted.ok, true);
+  assert.equal('mood' in omitted.value, false);
+  const blank = Core.validateDraft({ amount: '10', category: '餐饮', date: '2026-12-01', mood: '' });
+  assert.equal(blank.ok, true);
+  assert.equal('mood' in blank.value, false);
+  const illegal = Core.validateDraft({ amount: '10', category: '餐饮', date: '2026-12-01', mood: 'ecstatic' });
+  assert.equal(illegal.ok, true);
+  assert.deepEqual(illegal.errors, {});
+  assert.equal('mood' in illegal.value, false);
+
+  // 持久化往返：四种心情都能读回，没选的那条保持没有 mood 字段。
+  const storage = makeStorage();
+  const entries = [
+    entry(1000, '餐饮', { id: 'a', mood: 'happy' }),
+    entry(2000, '交通', { id: 'b', mood: 'calm' }),
+    entry(3000, '购物', { id: 'c', mood: 'heartache' }),
+    entry(4000, '住房', { id: 'd', mood: 'impulsive' }),
+    entry(5000, '娱乐', { id: 'e' })
+  ];
+  assert.equal(Core.saveEntries(storage, entries), true);
+  const loaded = Core.loadEntries(storage, { today: '2026-12-01' });
+  assert.equal(loaded.issue, null);
+  assert.deepEqual(loaded.entries, entries);
+  assert.deepEqual(
+    loaded.entries.map((item) => item.mood),
+    ['happy', 'calm', 'heartache', 'impulsive', undefined]
+  );
+  assert.equal('mood' in loaded.entries[4], false);
+});
+
+test('#14 旧数据没有心情：不补字段、不计修复、不改写，合计与分类统计不受影响', () => {
+  const raw = [
+    { id: 'old-1', amount: 1234, category: '餐饮', date: '2026-12-01', note: '旧记录' },
+    { id: 'new-1', amount: 1000, category: '交通', date: '2026-12-01', note: '新记录', mood: 'calm' }
+  ];
+  const sanitized = Core.sanitizeEntries(raw, { today: '2026-12-01' });
+  assert.equal(sanitized.repaired, 0, '缺心情不算字段缺失修复');
+  assert.equal(sanitized.dropped, 0);
+  assert.equal('mood' in sanitized.entries[0], false, '旧记录保持未记录');
+  assert.equal(sanitized.entries[1].mood, 'calm');
+
+  // 加载旧数据不产生修复提示，也不会改写存储。
+  const storage = makeStorage({ [Core.STORAGE_KEY]: JSON.stringify(raw) });
+  const before = storage.getItem(Core.STORAGE_KEY);
+  const loaded = Core.loadEntries(storage, { today: '2026-12-01' });
+  assert.equal(loaded.issue, null);
+  assert.equal(storage.getItem(Core.STORAGE_KEY), before, '读取时不改写原始数据');
+
+  // 非法心情同样按未记录：忽略、不计修复、可重复读取。
+  const invalidRaw = [
+    { id: 'x', amount: 100, category: '餐饮', date: '2026-12-01', note: '', mood: 'ecstatic' },
+    { id: 'y', amount: 200, category: '餐饮', date: '2026-12-01', note: '', mood: 42 },
+    { id: 'z', amount: 300, category: '餐饮', date: '2026-12-01', note: '', mood: null }
+  ];
+  const invalid = Core.sanitizeEntries(invalidRaw, { today: '2026-12-01' });
+  assert.equal(invalid.repaired, 0, '非法心情不按修复处理');
+  assert.equal(invalid.entries.length, 3);
+  invalid.entries.forEach((item) => {
+    assert.equal('mood' in item, false);
+  });
+  const again = Core.sanitizeEntries(invalid.entries, { today: '2026-12-01' });
+  assert.deepEqual(again.entries, invalid.entries);
+  assert.equal(again.repaired, 0);
+
+  const total = Core.totalCents(invalid.entries);
+  assert.equal(total, 600);
+  const summary = Core.summarizeByCategory(invalid.entries);
+  assert.equal(summary.total, total);
+  assert.deepEqual(
+    summary.rows.map((row) => [row.category, row.amount, row.count]),
+    [['餐饮', 600, 3]]
+  );
+});
+
+test('#14 按心情筛选：全部、单个心情、未记录、未知值', () => {
+  const entries = [
+    entry(100, '餐饮', { id: 'happy-1', mood: 'happy' }),
+    entry(200, '餐饮', { id: 'calm-1', mood: 'calm' }),
+    entry(300, '交通', { id: 'none-1' }),
+    entry(400, '交通', { id: 'bad-1', mood: 'ecstatic' })
+  ];
+
+  assert.deepEqual(
+    Core.filterEntriesByMood(entries, '').map((item) => item.id),
+    ['happy-1', 'calm-1', 'none-1', 'bad-1']
+  );
+  assert.deepEqual(
+    Core.filterEntriesByMood(entries, 'happy').map((item) => item.id),
+    ['happy-1']
+  );
+  assert.deepEqual(
+    Core.filterEntriesByMood(entries, 'calm').map((item) => item.id),
+    ['calm-1']
+  );
+  assert.deepEqual(Core.filterEntriesByMood(entries, 'heartache'), []);
+  assert.deepEqual(
+    Core.filterEntriesByMood(entries, Core.MOOD_FILTER_UNRECORDED).map((item) => item.id),
+    ['none-1', 'bad-1'],
+    '缺失与非法值都算未记录'
+  );
+  assert.deepEqual(Core.filterEntriesByMood(entries, 'unknown'), [], '未知筛选值不匹配任何记录');
+  assert.equal(entries.length, 4, '原数组不被修改');
+});
+
+test('#14 三滤镜组合：分类 × 记账人 × 心情按 AND 生效', () => {
+  const entries = [
+    entry(1000, '餐饮', { id: 'a', bookkeeper: '我', mood: 'happy' }),
+    entry(2000, '餐饮', { id: 'b', bookkeeper: '小明', mood: 'happy' }),
+    entry(3000, '交通', { id: 'c', bookkeeper: '我', mood: 'happy' }),
+    entry(4000, '餐饮', { id: 'd', bookkeeper: '我', mood: 'calm' }),
+    entry(5000, '餐饮', { id: 'e', bookkeeper: '我' })
+  ];
+  const ids = (filters) => Core.filterEntries(entries, filters).map((item) => item.id);
+
+  assert.deepEqual(ids({}), ['a', 'b', 'c', 'd', 'e']);
+  assert.deepEqual(ids({ category: '餐饮' }), ['a', 'b', 'd', 'e']);
+  assert.deepEqual(ids({ bookkeeper: '小明' }), ['b']);
+  assert.deepEqual(ids({ mood: 'happy' }), ['a', 'b', 'c']);
+  assert.deepEqual(ids({ mood: Core.MOOD_FILTER_UNRECORDED }), ['e']);
+  assert.deepEqual(ids({ category: '餐饮', bookkeeper: '我', mood: 'happy' }), ['a']);
+  assert.deepEqual(ids({ category: '餐饮', bookkeeper: '小明', mood: 'happy' }), ['b']);
+  assert.deepEqual(ids({ category: '交通', bookkeeper: '我', mood: 'happy' }), ['c']);
+  assert.deepEqual(ids({ category: '餐饮', bookkeeper: '小明', mood: 'calm' }), [], '三滤镜无交集时为空');
+  assert.deepEqual(ids({ category: '餐饮', mood: 'heartache' }), []);
+  assert.deepEqual(
+    ids({ mood: 'happy', bookkeeper: '我', category: '餐饮' }),
+    ids({ category: '餐饮', bookkeeper: '我', mood: 'happy' }),
+    '筛选顺序不影响结果'
+  );
+  assert.deepEqual(ids({ bookkeeper: Core.BOOKKEEPER_FILTER_UNASSIGNED, mood: 'happy' }), []);
+  assert.deepEqual(ids({ category: '餐饮', mood: 'unknown' }), [], '未知心情筛选值不匹配');
+  assert.equal(entries.length, 5);
+  assert.deepEqual(
+    entries.map((item) => item.id),
+    ['a', 'b', 'c', 'd', 'e'],
+    '原数组不被修改'
+  );
+});
+
+test('#14 心情不参与合计与分类统计', () => {
+  const withMoods = [
+    entry(1000, '餐饮', { id: 'a', mood: 'happy' }),
+    entry(2000, '交通', { id: 'b', mood: 'heartache' }),
+    entry(3000, '餐饮', { id: 'c' })
+  ];
+  const withoutMoods = withMoods.map((item) => {
+    const copy = Object.assign({}, item);
+    delete copy.mood;
+    return copy;
+  });
+
+  assert.equal(Core.totalCents(withMoods), 6000);
+  assert.equal(Core.totalCents(withMoods), Core.totalCents(withoutMoods));
+  assert.deepEqual(Core.summarizeByCategory(withMoods), Core.summarizeByCategory(withoutMoods));
+  assert.deepEqual(
+    Core.summarizeByCategory(withMoods).rows.map((row) => [row.category, row.amount, row.count]),
+    [
+      ['餐饮', 4000, 2],
+      ['交通', 2000, 1]
+    ]
+  );
+});
+
+test('#14 撤销删除连同心情一起恢复', () => {
+  const entries = [
+    entry(1000, '餐饮', { id: 'a', mood: 'impulsive' }),
+    entry(2000, '交通', { id: 'b' })
+  ];
+  const removed = Core.removeEntryById(entries, 'a');
+  assert.equal(removed.removed.mood, 'impulsive');
+
+  const restored = Core.insertEntryAt(removed.entries, removed.removed, removed.index);
+  assert.deepEqual(
+    restored.map((item) => item.id),
+    ['a', 'b']
+  );
+  assert.equal(restored[0].mood, 'impulsive');
+
+  // 撤销时按当前分类/记账人归一化不会丢掉心情。
+  const normalized = Core.normalizeEntryBookkeeper(
+    Core.normalizeEntryCategory(removed.removed, {
+      categories: ['餐饮', '交通'],
+      defaultCategory: '餐饮'
+    }),
+    { bookkeepers: ['我', '小明'], defaultBookkeeper: '我' }
+  );
+  assert.equal(normalized.mood, 'impulsive');
+  assert.equal(normalized.amount, 1000);
+
+  const storage = makeStorage();
+  assert.equal(Core.saveEntries(storage, restored), true);
+  const loaded = Core.loadEntries(storage, { today: '2026-12-01' });
+  assert.equal(loaded.entries[0].mood, 'impulsive');
+});
