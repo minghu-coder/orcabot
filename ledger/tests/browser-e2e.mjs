@@ -1,0 +1,578 @@
+#!/usr/bin/env node
+/**
+ * 无头 Chrome 端到端测试。
+ *
+ * 用法：node ledger/tests/browser-e2e.mjs
+ *
+ * 直接通过 Chrome DevTools Protocol 驱动真实的 ledger/index.html（file:// 双击场景），
+ * 覆盖 issue #1–#5 的验收点，无需安装任何 npm 依赖。可用 CHROME_PATH 指定浏览器路径。
+ */
+import { spawn } from 'node:child_process';
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const pageUrl = pathToFileURL(resolve(here, '..', 'index.html')).href;
+const CATEGORIES = ['餐饮', '交通', '购物', '住房', '娱乐', '其他'];
+
+const CHROME_CANDIDATES = [
+  process.env.CHROME_PATH,
+  'C:/Program Files/Google/Chrome/Application/chrome.exe',
+  'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe',
+  'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
+  'C:/Program Files/Microsoft/Edge/Application/msedge.exe',
+  '/usr/bin/google-chrome',
+  '/usr/bin/google-chrome-stable',
+  '/usr/bin/chromium',
+  '/usr/bin/chromium-browser',
+  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+].filter(Boolean);
+
+const delay = (ms) => new Promise((resolveDelay) => setTimeout(resolveDelay, ms));
+
+let passed = 0;
+let failed = 0;
+
+function check(name, condition, detail) {
+  if (condition) {
+    passed += 1;
+    console.log('PASS  ' + name);
+  } else {
+    failed += 1;
+    console.log('FAIL  ' + name + (detail === undefined ? '' : '  <' + String(detail) + '>'));
+  }
+}
+
+class CDP {
+  constructor(webSocketUrl) {
+    this.webSocketUrl = webSocketUrl;
+    this.nextId = 0;
+    this.pending = new Map();
+    this.listeners = new Map();
+    this.ws = null;
+  }
+
+  async connect() {
+    this.ws = new WebSocket(this.webSocketUrl);
+    await new Promise((resolveOpen, rejectOpen) => {
+      const timer = setTimeout(() => rejectOpen(new Error('WebSocket 连接超时')), 10000);
+      this.ws.addEventListener('open', () => {
+        clearTimeout(timer);
+        resolveOpen();
+      });
+      this.ws.addEventListener('error', () => {
+        clearTimeout(timer);
+        rejectOpen(new Error('WebSocket 连接失败'));
+      });
+    });
+    this.ws.addEventListener('message', (event) => this.handleMessage(event.data));
+    this.ws.addEventListener('close', () => {
+      for (const pending of this.pending.values()) {
+        pending.reject(new Error('CDP 连接已关闭，未完成：' + pending.method));
+      }
+      this.pending.clear();
+    });
+  }
+
+  handleMessage(raw) {
+    let message;
+    try {
+      message = JSON.parse(raw);
+    } catch (error) {
+      return;
+    }
+    if (message.id && this.pending.has(message.id)) {
+      const pending = this.pending.get(message.id);
+      this.pending.delete(message.id);
+      if (message.error) {
+        pending.reject(new Error(pending.method + ' 失败：' + message.error.message));
+      } else {
+        pending.resolve(message.result);
+      }
+      return;
+    }
+    if (!message.method) {
+      return;
+    }
+    const listeners = this.listeners.get(message.method);
+    if (listeners) {
+      listeners.slice().forEach((listener) => listener(message.params));
+    }
+  }
+
+  send(method, params = {}) {
+    const id = ++this.nextId;
+    return new Promise((resolveSend, rejectSend) => {
+      this.pending.set(id, { resolve: resolveSend, reject: rejectSend, method });
+      this.ws.send(JSON.stringify({ id, method, params }));
+    });
+  }
+
+  on(method, handler) {
+    const listeners = this.listeners.get(method) || [];
+    listeners.push(handler);
+    this.listeners.set(method, listeners);
+  }
+
+  waitFor(method, timeoutMs = 15000) {
+    return new Promise((resolveWait, rejectWait) => {
+      const listeners = this.listeners.get(method) || [];
+      const handler = (params) => {
+        clearTimeout(timer);
+        const current = this.listeners.get(method) || [];
+        const index = current.indexOf(handler);
+        if (index >= 0) {
+          current.splice(index, 1);
+        }
+        resolveWait(params);
+      };
+      listeners.push(handler);
+      this.listeners.set(method, listeners);
+      const timer = setTimeout(() => {
+        const current = this.listeners.get(method) || [];
+        const index = current.indexOf(handler);
+        if (index >= 0) {
+          current.splice(index, 1);
+        }
+        rejectWait(new Error('等待事件超时：' + method));
+      }, timeoutMs);
+    });
+  }
+
+  async evaluate(expression) {
+    const result = await this.send('Runtime.evaluate', {
+      expression,
+      awaitPromise: true,
+      returnByValue: true
+    });
+    if (result.exceptionDetails) {
+      const description =
+        (result.exceptionDetails.exception && result.exceptionDetails.exception.description) ||
+        result.exceptionDetails.text ||
+        '未知异常';
+      throw new Error('页面脚本异常：' + description);
+    }
+    return result.result ? result.result.value : undefined;
+  }
+
+  close() {
+    try {
+      this.ws.close();
+    } catch (error) {
+      // 忽略关闭异常
+    }
+  }
+}
+
+function findChrome() {
+  for (const candidate of CHROME_CANDIDATES) {
+    if (existsSync(candidate)) {
+      return candidate;
+    }
+  }
+  throw new Error('未找到 Chrome/Edge，可设置环境变量 CHROME_PATH 后重试。');
+}
+
+function launchChrome(chromePath, profileDir) {
+  const args = [
+    '--headless=new',
+    '--disable-gpu',
+    '--no-first-run',
+    '--no-default-browser-check',
+    '--disable-extensions',
+    '--disable-background-networking',
+    '--disable-component-update',
+    '--allow-file-access-from-files',
+    '--remote-debugging-port=0',
+    '--user-data-dir=' + profileDir,
+    'about:blank'
+  ];
+  const child = spawn(chromePath, args, { stdio: ['ignore', 'ignore', 'pipe'] });
+
+  const devtoolsUrl = new Promise((resolveUrl, rejectUrl) => {
+    let buffer = '';
+    const timer = setTimeout(() => rejectUrl(new Error('等待 Chrome DevTools 启动超时')), 20000);
+    child.stderr.on('data', (chunk) => {
+      buffer += chunk.toString();
+      const match = buffer.match(/DevTools listening on (ws:\/\/[^\s]+)/);
+      if (match) {
+        clearTimeout(timer);
+        resolveUrl(match[1]);
+      }
+    });
+    child.on('exit', (code) => {
+      clearTimeout(timer);
+      rejectUrl(new Error('Chrome 进程提前退出，退出码 ' + code));
+    });
+  });
+
+  return { child, devtoolsUrl };
+}
+
+async function getPageTarget(devtoolsUrl) {
+  const port = new URL(devtoolsUrl).port;
+  for (let attempt = 0; attempt < 100; attempt += 1) {
+    try {
+      const response = await fetch('http://127.0.0.1:' + port + '/json/list');
+      const targets = await response.json();
+      const page = targets.find((target) => target.type === 'page' && target.webSocketDebuggerUrl);
+      if (page) {
+        return page;
+      }
+    } catch (error) {
+      // DevTools 端点尚未就绪，继续轮询
+    }
+    await delay(100);
+  }
+  throw new Error('未能获取 Chrome 页面调试目标');
+}
+
+async function waitForApp(cdp) {
+  for (let attempt = 0; attempt < 100; attempt += 1) {
+    const ready = await cdp.evaluate(
+      "!!(window.LedgerCore && document.getElementById('entry-form') && document.getElementById('total-amount'))"
+    );
+    if (ready) {
+      return;
+    }
+    await delay(50);
+  }
+  throw new Error('页面加载后应用未就绪');
+}
+
+async function navigateAndWait(cdp, url) {
+  await cdp.send('Page.enable');
+  const loaded = cdp.waitFor('Page.loadEventFired');
+  await cdp.send('Page.navigate', { url });
+  await loaded;
+  await waitForApp(cdp);
+}
+
+async function reloadPage(cdp) {
+  const loaded = cdp.waitFor('Page.loadEventFired');
+  await cdp.send('Page.reload', { ignoreCache: true });
+  await loaded;
+  await waitForApp(cdp);
+}
+
+const SNAPSHOT_EXPRESSION = `(() => {
+  const errorNode = document.querySelector('.field-error:not([hidden])');
+  return {
+    heading: (document.querySelector('h1') || {}).textContent || null,
+    total: document.getElementById('total-amount').textContent,
+    count: document.getElementById('total-count').textContent,
+    rows: Array.from(document.querySelectorAll('#entry-list .entry')).map((node) => ({
+      id: node.dataset.id,
+      category: node.dataset.category,
+      amountCents: Number(node.dataset.amount),
+      date: node.querySelector('.entry-date').textContent,
+      note: node.querySelector('.entry-note').textContent
+    })),
+    stats: Array.from(document.querySelectorAll('#stats .stat')).map((node) => ({
+      category: node.dataset.category,
+      amountCents: Number(node.dataset.amount),
+      amountText: node.querySelector('.stat-amount').textContent
+    })),
+    stored: localStorage.getItem(window.LedgerCore.STORAGE_KEY),
+    emptyVisible: !document.getElementById('empty-state').hidden,
+    statsEmptyVisible: !document.getElementById('stats-empty').hidden,
+    bannerVisible: !document.getElementById('banner').hidden,
+    bannerText: document.getElementById('banner-text').textContent,
+    toastVisible: !document.getElementById('toast').hidden,
+    undoVisible: !document.getElementById('toast-undo').hidden,
+    toastText: document.getElementById('toast-message').textContent,
+    amountError: {
+      hidden: document.getElementById('amount-error').hidden,
+      text: document.getElementById('amount-error').textContent,
+      ariaInvalid: document.getElementById('amount').getAttribute('aria-invalid')
+    },
+    currentAmount: document.getElementById('amount').value,
+    dateValue: document.getElementById('date').value,
+    formPresent: !!document.getElementById('entry-form')
+  };
+})()`;
+
+async function snapshot(cdp) {
+  return cdp.evaluate(SNAPSHOT_EXPRESSION);
+}
+
+async function addEntry(cdp, amount, category, note = '') {
+  await cdp.evaluate(`(() => {
+    document.getElementById('amount').value = ${JSON.stringify(amount)};
+    document.getElementById('category').value = ${JSON.stringify(category)};
+    document.getElementById('note').value = ${JSON.stringify(note)};
+    document.getElementById('entry-form').requestSubmit();
+    return true;
+  })()`);
+}
+
+async function submitAmount(cdp, amount) {
+  await cdp.evaluate(`(() => {
+    document.getElementById('amount').value = ${JSON.stringify(amount)};
+    document.getElementById('entry-form').requestSubmit();
+    return true;
+  })()`);
+}
+
+function statsMap(stats) {
+  const map = {};
+  stats.forEach((row) => {
+    map[row.category] = row.amountCents;
+  });
+  return map;
+}
+
+function sameStats(stats, expected) {
+  const actual = statsMap(stats);
+  const expectedKeys = Object.keys(expected);
+  if (Object.keys(actual).length !== expectedKeys.length) {
+    return false;
+  }
+  return expectedKeys.every((key) => actual[key] === expected[key]);
+}
+
+async function main() {
+  const chromePath = findChrome();
+  const profileDir = mkdtempSync(join(tmpdir(), 'ledger-e2e-'));
+  console.log('Chrome: ' + chromePath);
+  console.log('Page:   ' + pageUrl);
+
+  const { child, devtoolsUrl } = launchChrome(chromePath, profileDir);
+  let cdp = null;
+
+  try {
+    const browserEndpoint = await devtoolsUrl;
+    const pageTarget = await getPageTarget(browserEndpoint);
+    cdp = new CDP(pageTarget.webSocketDebuggerUrl);
+    await cdp.connect();
+    await cdp.send('Runtime.enable');
+
+    const pageErrors = [];
+    cdp.on('Runtime.exceptionThrown', (params) => {
+      const details = params.exceptionDetails || {};
+      pageErrors.push(
+        details.exception && details.exception.description ? details.exception.description : details.text || '未知异常'
+      );
+    });
+
+    await navigateAndWait(cdp, pageUrl);
+    await cdp.evaluate('localStorage.clear(); true');
+    await reloadPage(cdp);
+
+    // ---------- 初始状态 ----------
+    let view = await snapshot(cdp);
+    check('#0 页面正常渲染', view.heading === '记账本' && view.formPresent, view.heading);
+    check('#0 初始合计为 0.00', view.total === '0.00', view.total);
+    check('#0 初始显示空状态', view.rows.length === 0 && view.emptyVisible && view.statsEmptyVisible);
+
+    // ---------- #1：0.1 + 0.2 ----------
+    await addEntry(cdp, '0.1', '餐饮', '早餐');
+    view = await snapshot(cdp);
+    check('#1 录入 0.1 后合计为 0.10', view.total === '0.10', view.total);
+
+    await addEntry(cdp, '0.2', '餐饮', '加餐');
+    view = await snapshot(cdp);
+    check('#1 0.1 + 0.2 合计显示 0.30', view.total === '0.30', view.total);
+    check('#1 合计没有浮点长串', /^\d+\.\d{2}$/.test(view.total), view.total);
+    check('#1 合计文本不含 30000000000000004', !view.total.includes('30000000000000004'), view.total);
+
+    let stored = JSON.parse(view.stored);
+    check('#1 金额以整数分写入存储', stored.entries.every((item) => Number.isSafeInteger(item.amount)));
+    check(
+      '#1 0.1 与 0.2 分别存为 10 分和 20 分',
+      stored.entries.map((item) => item.amount).sort((a, b) => a - b).join(',') === '10,20',
+      stored.entries.map((item) => item.amount).join(',')
+    );
+
+    // ---------- #2：空 / 负数 / 非数字 ----------
+    await submitAmount(cdp, '');
+    view = await snapshot(cdp);
+    check('#2 空金额被拒绝并提示', !view.amountError.hidden && view.amountError.text === '请输入金额。', view.amountError.text);
+    check('#2 空金额不新增记录', view.rows.length === 2 && view.total === '0.30', view.rows.length + '/' + view.total);
+    check('#2 空金额输入框标记 aria-invalid', view.amountError.ariaInvalid === 'true', view.amountError.ariaInvalid);
+
+    await submitAmount(cdp, '-5');
+    view = await snapshot(cdp);
+    check('#2 负金额被拒绝并提示', !view.amountError.hidden && view.amountError.text === '金额必须大于 0。', view.amountError.text);
+    check('#2 负金额不新增记录', view.rows.length === 2 && view.total === '0.30');
+
+    await submitAmount(cdp, 'abc');
+    view = await snapshot(cdp);
+    check(
+      '#2 非数字被拒绝并提示',
+      !view.amountError.hidden && view.amountError.text === '金额必须是数字，例如 12.50。',
+      view.amountError.text
+    );
+    check('#2 非数字不新增记录', view.rows.length === 2 && view.total === '0.30');
+
+    // ---------- 录入更多数据 ----------
+    await addEntry(cdp, '30.00', '餐饮', '聚餐');
+    await addEntry(cdp, '12.50', '交通', '地铁');
+    await addEntry(cdp, '5.00', '餐饮', '午饭');
+    await addEntry(cdp, '1.00', '购物', '纸巾');
+
+    view = await snapshot(cdp);
+    check('#1 多笔记录合计仍为两位小数', view.total === '48.80', view.total);
+    check('记录数为 6 笔', view.rows.length === 6 && view.count === '6 笔', view.count);
+    check(
+      '#4 分类统计金额正确',
+      sameStats(view.stats, { 餐饮: 3530, 交通: 1250, 购物: 100 }),
+      JSON.stringify(statsMap(view.stats))
+    );
+    check(
+      '#4 分类统计按金额降序展示',
+      view.stats.map((row) => row.category).join(',') === '餐饮,交通,购物',
+      view.stats.map((row) => row.category).join(',')
+    );
+    check(
+      '#4 分类统计展示为两位小数',
+      view.stats.map((row) => row.amountText).join(',') === '¥35.30,¥12.50,¥1.00',
+      view.stats.map((row) => row.amountText).join(',')
+    );
+
+    stored = JSON.parse(view.stored);
+    check('存储带版本号', stored.version === 1, stored.version);
+    check(
+      '存储金额总和为 4880 分',
+      stored.entries.reduce((sum, item) => sum + item.amount, 0) === 4880,
+      stored.entries.reduce((sum, item) => sum + item.amount, 0)
+    );
+    check(
+      '每条记录字段齐全',
+      stored.entries.every(
+        (item) =>
+          typeof item.id === 'string' &&
+          item.id.length > 0 &&
+          Number.isSafeInteger(item.amount) &&
+          CATEGORIES.includes(item.category) &&
+          /^\d{4}-\d{2}-\d{2}$/.test(item.date) &&
+          typeof item.note === 'string'
+      )
+    );
+
+    // ---------- #3：刷新后数据仍在 ----------
+    await reloadPage(cdp);
+    view = await snapshot(cdp);
+    check('#3 刷新后记录仍在', view.rows.length === 6, view.rows.length);
+    check('#3 刷新后合计不变', view.total === '48.80', view.total);
+    check(
+      '#3 刷新后分类统计不变',
+      sameStats(view.stats, { 餐饮: 3530, 交通: 1250, 购物: 100 }),
+      JSON.stringify(statsMap(view.stats))
+    );
+
+    const screenshotPath = process.env.E2E_SCREENSHOT;
+    if (screenshotPath) {
+      const shotWidth = Number(process.env.E2E_VIEWPORT_WIDTH) || 1280;
+      await cdp.send('Emulation.setDeviceMetricsOverride', {
+        width: shotWidth,
+        height: 1000,
+        deviceScaleFactor: 1,
+        mobile: shotWidth < 700
+      });
+      await delay(100);
+      const metrics = await cdp.send('Page.getLayoutMetrics');
+      const size = metrics.cssContentSize || metrics.contentSize;
+      const screenshot = await cdp.send('Page.captureScreenshot', {
+        format: 'png',
+        captureBeyondViewport: true,
+        clip: { x: 0, y: 0, width: Math.ceil(size.width), height: Math.ceil(size.height), scale: 1 }
+      });
+      writeFileSync(screenshotPath, Buffer.from(screenshot.data, 'base64'));
+      console.log('Screenshot: ' + screenshotPath);
+    }
+
+    // ---------- #5：删除单条 + 撤销 ----------
+    await cdp.evaluate(`(() => {
+      const button = document.querySelector('.entry[data-category="餐饮"][data-amount="3000"] button[data-action="delete"]');
+      if (!button) throw new Error('未找到要删除的记录');
+      button.click();
+      return true;
+    })()`);
+    view = await snapshot(cdp);
+    check('#5 删除一笔后合计同步减少', view.total === '18.80', view.total);
+    check('#5 删除一笔后记录数减少', view.rows.length === 5 && view.count === '5 笔', view.count);
+    check(
+      '#5 删除一笔后分类统计同步更新',
+      sameStats(view.stats, { 餐饮: 530, 交通: 1250, 购物: 100 }),
+      JSON.stringify(statsMap(view.stats))
+    );
+    check('#5 删除后提供撤销', view.toastVisible && view.undoVisible, view.toastText + '/' + view.undoVisible);
+    check('#5 删除提示包含金额', view.toastText.includes('已删除 餐饮 ¥30.00'), view.toastText);
+
+    await cdp.evaluate("document.getElementById('toast-undo').click(); true");
+    view = await snapshot(cdp);
+    check('#5 撤销后合计恢复', view.total === '48.80', view.total);
+    check('#5 撤销后记录数恢复', view.rows.length === 6, view.rows.length);
+    check('#5 撤销后记录回到原位置', view.rows[3] && view.rows[3].amountCents === 3000, view.rows.map((row) => row.amountCents).join(','));
+    check(
+      '#5 撤销后分类统计恢复',
+      sameStats(view.stats, { 餐饮: 3530, 交通: 1250, 购物: 100 }),
+      JSON.stringify(statsMap(view.stats))
+    );
+    check('#5 撤销后提示没有撤销按钮', view.undoVisible === false && view.toastText.includes('已恢复'), view.toastText);
+
+    await cdp.evaluate(`(() => {
+      const button = document.querySelector('.entry[data-category="餐饮"][data-amount="3000"] button[data-action="delete"]');
+      button.click();
+      return true;
+    })()`);
+    view = await snapshot(cdp);
+    check('#5 再次删除生效', view.total === '18.80' && view.rows.length === 5, view.total);
+
+    await reloadPage(cdp);
+    view = await snapshot(cdp);
+    check('#5 删除结果刷新后仍生效', view.total === '18.80' && view.rows.length === 5, view.total + '/' + view.rows.length);
+
+    // ---------- #3：旧数据缺字段 ----------
+    await cdp.evaluate(
+      "localStorage.setItem(window.LedgerCore.STORAGE_KEY, JSON.stringify([{ amount: 1234, category: '餐饮' }])); true"
+    );
+    await reloadPage(cdp);
+    view = await snapshot(cdp);
+    check('#3 旧数据缺字段时补齐并展示', view.total === '12.34' && view.rows.length === 1, view.total);
+    check('#3 缺字段记录补默认类别/日期', view.rows[0].category === '餐饮' && /^\d{4}-\d{2}-\d{2}$/.test(view.rows[0].date), view.rows[0].date);
+    check('#3 修复提示可见', view.bannerVisible && view.bannerText.includes('自动修复'), view.bannerText);
+
+    // ---------- #3：损坏 JSON 不白屏 ----------
+    await cdp.evaluate("localStorage.setItem(window.LedgerCore.STORAGE_KEY, '{not valid json'); true");
+    await reloadPage(cdp);
+    view = await snapshot(cdp);
+    check('#3 损坏数据不白屏', view.heading === '记账本' && view.formPresent && view.total === '0.00', view.total);
+    check('#3 损坏数据提示可见', view.bannerVisible && view.bannerText.includes('格式异常'), view.bannerText);
+
+    check('页面无未捕获异常', pageErrors.length === 0, pageErrors.join(' | '));
+
+    console.log('\n' + passed + ' passed, ' + failed + ' failed');
+  } finally {
+    if (cdp) {
+      cdp.close();
+    }
+    try {
+      if (process.platform === 'win32') {
+        spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore' });
+      } else {
+        child.kill('SIGKILL');
+      }
+    } catch (error) {
+      // 忽略清理异常
+    }
+    await delay(300);
+    try {
+      rmSync(profileDir, { recursive: true, force: true });
+    } catch (error) {
+      // Windows 上浏览器可能仍短暂占用临时目录，忽略即可
+    }
+  }
+
+  if (failed > 0) {
+    process.exitCode = 1;
+  }
+}
+
+main().catch((error) => {
+  console.error('E2E 测试失败：' + error.stack);
+  process.exitCode = 1;
+});
