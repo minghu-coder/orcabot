@@ -1211,6 +1211,16 @@ async function main() {
     );
     check('#11 超长记账名不写入', view.settingsBookkeepers.length === 1, view.settingsBookkeepers.length);
 
+    await addBookkeeper(cdp, '　未　指定　');
+    view = await snapshot(cdp);
+    check(
+      '#11 保留名「未指定」被拒并提示中文',
+      !view.bookkeeperError.hidden &&
+        view.bookkeeperError.text === '「未指定」是保留名称，请换一个名称。',
+      view.bookkeeperError.text
+    );
+    check('#11 带空格的保留名不写入', view.settingsBookkeepers.length === 1, view.settingsBookkeepers.length);
+
     await addBookkeeper(cdp, '小明');
     view = await snapshot(cdp);
     check(
@@ -1320,6 +1330,47 @@ async function main() {
     view = await snapshot(cdp);
     check('#11 清除记账人筛选后恢复全部记录', view.filterBookkeeperValue === '' && view.rows.length === 2);
 
+    // 分类筛选与记账人筛选同时生效
+    await selectFilter(cdp, '餐饮');
+    view = await snapshot(cdp);
+    check(
+      '#11 先按分类筛选命中一笔',
+      view.filterValue === '餐饮' && view.rows.length === 1 && view.rows[0].amountCents === 1000,
+      view.filterValue + '/' + view.rows.map((row) => row.amountCents).join(',')
+    );
+    await selectBookkeeperFilter(cdp, '小明');
+    view = await snapshot(cdp);
+    check(
+      '#11 分类与记账人筛选同时生效',
+      view.filterValue === '餐饮' &&
+        view.filterBookkeeperValue === '小明' &&
+        view.rows.length === 1 &&
+        view.rows[0].amountCents === 1000 &&
+        view.rows[0].bookkeeper === '小明',
+      view.filterValue + '/' + view.filterBookkeeperValue + '/' + view.rows.length
+    );
+    await selectFilter(cdp, '交通');
+    view = await snapshot(cdp);
+    check(
+      '#11 两个筛选无交集时显示空状态',
+      view.rows.length === 0 && view.emptyVisible && view.listCount === '0 / 2 笔记录',
+      view.rows.length + '/' + view.listCount
+    );
+    await selectBookkeeperFilter(cdp, '');
+    view = await snapshot(cdp);
+    check(
+      '#11 清除记账人筛选后分类筛选仍生效',
+      view.filterValue === '交通' && view.rows.length === 1 && view.rows[0].amountCents === 2000,
+      view.filterValue + '/' + view.rows.map((row) => row.amountCents).join(',')
+    );
+    await selectFilter(cdp, '');
+    view = await snapshot(cdp);
+    check(
+      '#11 清除全部筛选后恢复两条记录',
+      view.filterValue === '' && view.filterBookkeeperValue === '' && view.rows.length === 2,
+      view.rows.length
+    );
+
     await openSettings(cdp);
     await openBookkeeperTab(cdp);
     await renameBookkeeper(cdp, '小明', '小李');
@@ -1369,6 +1420,17 @@ async function main() {
       !!bookkeeperRow && bookkeeperRow.error === '记账人名称不能为空。',
       bookkeeperRow && bookkeeperRow.error
     );
+    await clickBookkeeperAction(cdp, '小李', 'cancel');
+
+    await renameBookkeeper(cdp, '小李', ' 未　指定 ');
+    view = await snapshot(cdp);
+    bookkeeperRow = view.settingsBookkeepers.find((row) => row.name === '小李');
+    check(
+      '#11 改名成保留名被拒并提示',
+      !!bookkeeperRow && bookkeeperRow.error === '「未指定」是保留名称，请换一个名称。',
+      bookkeeperRow && bookkeeperRow.error
+    );
+    check('#11 保留名改名不影响历史记录', view.rows.some((row) => row.amountCents === 1000 && row.bookkeeper === '小李'));
     await clickBookkeeperAction(cdp, '小李', 'cancel');
     await closeSettings(cdp);
 
@@ -1583,6 +1645,54 @@ async function main() {
         view.bannerText.includes('记账人设置无法读取'),
       view.bannerText
     );
+
+    // 记账人数量上限：50 个可用，第 51 个被拒并有提示
+    const manyBookkeepers = ['我'];
+    for (let i = 1; i <= 48; i += 1) {
+      manyBookkeepers.push('人' + String(i).padStart(2, '0'));
+    }
+    await cdp.evaluate(`(() => {
+      localStorage.setItem(
+        window.LedgerCore.BOOKKEEPER_STORAGE_KEY,
+        ${JSON.stringify(JSON.stringify({ version: 1, bookkeepers: manyBookkeepers, default: '我' }))}
+      );
+      localStorage.removeItem(window.LedgerCore.STORAGE_KEY);
+      return true;
+    })()`);
+    await reloadPage(cdp);
+    view = await snapshot(cdp);
+    check(
+      '#11 49 个记账人全部进入表单下拉',
+      view.bookkeeperOptions.length === 49,
+      view.bookkeeperOptions.length
+    );
+
+    await openSettings(cdp);
+    await openBookkeeperTab(cdp);
+    view = await snapshot(cdp);
+    check('#11 记账人列表显示 49 项', view.settingsBookkeepers.length === 49, view.settingsBookkeepers.length);
+
+    await addBookkeeper(cdp, '第五十');
+    view = await snapshot(cdp);
+    check(
+      '#11 第 50 个记账人可添加',
+      view.settingsBookkeepers.length === 50 && view.bookkeeperOptions.includes('第五十'),
+      view.settingsBookkeepers.length + '/' + view.bookkeeperOptions.join(',')
+    );
+
+    await addBookkeeper(cdp, '第五十一');
+    view = await snapshot(cdp);
+    check(
+      '#11 第 51 个记账人被拒并提示',
+      !view.bookkeeperError.hidden && view.bookkeeperError.text === '记账人数量已达上限（最多 50 个）。',
+      view.bookkeeperError.text
+    );
+    check(
+      '#11 超限记账人未写入',
+      view.settingsBookkeepers.length === 50 && !view.bookkeeperOptions.includes('第五十一'),
+      view.settingsBookkeepers.length
+    );
+    await closeSettings(cdp);
 
     // 420px 移动端可用
     await cdp.send('Emulation.setDeviceMetricsOverride', {

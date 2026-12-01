@@ -43,6 +43,7 @@
     'too-long': '记账人名称不能超过 ' + Core.MAX_BOOKKEEPER_NAME_LENGTH + ' 个字符。',
     'too-many': '记账人数量已达上限（最多 ' + Core.MAX_BOOKKEEPER_COUNT + ' 个）。',
     'duplicate': '已存在同名记账人。',
+    'reserved': '「未指定」是保留名称，请换一个名称。',
     'missing': '记账人不存在，可能已被删除。',
     'in-use': '该记账人还有记录，无法删除。',
     'last': '至少要保留一个记账人。'

@@ -994,3 +994,34 @@ test('#11 表单校验：记账人默认、非法值被拒并返回错误码', (
   assert.equal(spaced.ok, true);
   assert.equal(spaced.value.bookkeeper, '小明');
 });
+
+test('#11 记账人保留名「未指定」新增与改名都被拒，正常名字不受影响', () => {
+  const base = ['我', '小明'];
+
+  ['未指定', ' 未指定 ', '　未　指定　', '未 指定'].forEach((raw) => {
+    const result = Core.addBookkeeper(base, raw);
+    assert.equal(result.ok, false, '输入 ' + JSON.stringify(raw) + ' 应被拒绝');
+    assert.equal(result.error, 'reserved');
+    assert.deepEqual(result.bookkeepers, base);
+  });
+
+  const normal = Core.addBookkeeper(base, '未指定的人');
+  assert.equal(normal.ok, true);
+  assert.equal(normal.name, '未指定的人');
+
+  const normalShort = Core.addBookkeeper(base, '指定');
+  assert.equal(normalShort.ok, true);
+
+  ['未指定', ' 未指定 ', '　未　指定　', '未 指定'].forEach((raw) => {
+    const result = Core.renameBookkeeper(base, '小明', raw);
+    assert.equal(result.ok, false, '改名为 ' + JSON.stringify(raw) + ' 应被拒绝');
+    assert.equal(result.error, 'reserved');
+    assert.equal(result.renamed, false);
+    assert.deepEqual(result.bookkeepers, base);
+  });
+
+  const renameNormal = Core.renameBookkeeper(base, '小明', '小明子');
+  assert.equal(renameNormal.ok, true);
+  assert.equal(renameNormal.name, '小明子');
+  assert.equal(base[1], '小明', '原记账人列表不被修改');
+});

@@ -633,7 +633,7 @@
    * @param {*} raw
    * @param {{existing?: Array, ignore?: string}} [options]
    *        existing 为已存在的记账人；ignore 为改名时要排除的旧名称。
-   * @returns {{ok: boolean, error: null|'empty'|'too-long'|'invalid'|'duplicate',
+   * @returns {{ok: boolean, error: null|'empty'|'too-long'|'invalid'|'duplicate'|'reserved',
    *            name: string, key: string}}
    */
   function validateBookkeeperName(raw, options) {
@@ -651,6 +651,11 @@
     }
     if (Array.from(name).length > MAX_BOOKKEEPER_NAME_LENGTH) {
       result.error = 'too-long';
+      return result;
+    }
+    // 「未指定」是筛选里代表旧记录的内部选项，不能作为记账人名。
+    if (result.key === bookkeeperKey(UNASSIGNED_BOOKKEEPER_LABEL)) {
+      result.error = 'reserved';
       return result;
     }
 
