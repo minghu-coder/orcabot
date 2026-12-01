@@ -109,6 +109,52 @@ test('#2 空金额、负金额、非数字与零金额都被拒绝', () => {
   });
 });
 
+test('#2 金额最多两位小数：超出拒绝，不再静默四舍五入', () => {
+  const tooMany = ['12.999', '1.005', '0.001', '0.000', '-12.999', '1.230'];
+  tooMany.forEach((input) => {
+    const result = Core.parseAmountToCents(input);
+    assert.equal(result.ok, false, '输入 ' + input + ' 应被拒绝');
+    assert.equal(result.code, 'too-many-decimals', '输入 ' + input + ' 的错误码');
+  });
+
+  const exact = [
+    ['0.30', 30],
+    ['0.1', 10],
+    ['0.2', 20],
+    ['12.3', 1230],
+    ['1.10', 110],
+    ['.5', 50],
+    ['+1.20', 120],
+    ['1.', 100],
+    ['00.10', 10]
+  ];
+  exact.forEach(([input, cents]) => {
+    const result = Core.parseAmountToCents(input);
+    assert.equal(result.ok, true, '输入 ' + input + ' 应被接受');
+    assert.equal(result.cents, cents, '输入 ' + input + ' 的分数');
+    assert.equal(Number.isInteger(result.cents), true);
+  });
+
+  const first = Core.parseAmountToCents('0.1');
+  const second = Core.parseAmountToCents('0.2');
+  assert.equal(Core.totalCents([entry(first.cents, '餐饮'), entry(second.cents, '餐饮')]), 30);
+  assert.equal(Core.formatCents(30), '0.30');
+
+  // 0.001 是正数，错误必须指向小数位，而不是提示“必须大于 0”。
+  assert.equal(Core.parseAmountToCents('0.001').code, 'too-many-decimals');
+  assert.equal(
+    Core.validateDraft({ amount: '12.999', category: '餐饮', date: '2026-12-01' }).errors.amount,
+    'too-many-decimals'
+  );
+
+  // 原有语义保持不变。
+  assert.equal(Core.parseAmountToCents('').code, 'empty');
+  assert.equal(Core.parseAmountToCents('-1').code, 'not-positive');
+  assert.equal(Core.parseAmountToCents('10000000000').code, 'too-large');
+  assert.equal(Core.parseAmountToCents('99999999999999999999').code, 'invalid');
+  assert.equal(Core.parseAmountToCents('1e3').code, 'invalid');
+});
+
 test('#2 表单校验：金额错误、日期错误、备注过长', () => {
   assert.equal(Core.validateDraft({ amount: '', category: '餐饮', date: '2026-12-01' }).errors.amount, 'empty');
   assert.equal(Core.validateDraft({ amount: '-3', category: '餐饮', date: '2026-12-01' }).errors.amount, 'not-positive');

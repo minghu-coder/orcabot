@@ -51,12 +51,19 @@
     return amountFormatter.format(value / 100);
   }
 
+  // 金额文本：可选正负号 + 整数位 + 至多两位小数（".5" 这种省略整数位的写法也接受）。
+  var AMOUNT_PATTERN = /^([+-]?)(?:(\d+)(?:\.(\d*))?|\.(\d+))$/;
+
   /**
    * 解析用户输入的金额文本为整数“分”。
-   * 空值、非数字、0 与负数都会被拒绝。
+   * 空值、非数字、超过两位小数、0 与负数都会被拒绝。
+   *
+   * “分”直接由字符串拼出（整数位 + 小数位右补 0 到两位），
+   * 不经过 value * 100 的浮点乘除，避免 1.005 被浮点误差存成 1.00。
+   * 小数位数先于正负判断，0.001 会得到 too-many-decimals 而不是 not-positive。
    * @param {*} raw
    * @returns {{ok: true, cents: number} | {ok: false, code: string}}
-   *          code: empty | invalid | not-positive | too-large
+   *          code: empty | invalid | too-many-decimals | not-positive | too-large
    */
   function parseAmountToCents(raw) {
     if (raw === null || raw === undefined) {
@@ -67,18 +74,25 @@
       return { ok: false, code: 'empty' };
     }
     // 只接受十进制数字：可带正负号与小数的常规写法，拒绝 1e3 / Infinity / 0x10 等。
-    if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(text)) {
+    var match = AMOUNT_PATTERN.exec(text);
+    if (!match) {
       return { ok: false, code: 'invalid' };
     }
-    var value = Number(text);
-    if (!Number.isFinite(value)) {
-      return { ok: false, code: 'invalid' };
+    var negative = match[1] === '-';
+    // ".5" 没有整数位，按 0 处理；"1." 的小数位为空，按 00 补足。
+    var whole = match[2] !== undefined ? match[2] : '0';
+    var fraction = match[2] !== undefined ? match[3] || '' : match[4];
+    if (fraction.length > 2) {
+      return { ok: false, code: 'too-many-decimals' };
     }
-    var cents = Math.round(value * 100);
+
+    // 去掉前导 0 后再转数字："00.10" -> "0010" -> "10"，"12.3" -> "1230"。
+    var centsText = whole + (fraction + '00').slice(0, 2);
+    var cents = Number(centsText.replace(/^0+(?=\d)/, ''));
     if (!Number.isSafeInteger(cents)) {
       return { ok: false, code: 'invalid' };
     }
-    if (cents <= 0) {
+    if (negative || cents <= 0) {
       return { ok: false, code: 'not-positive' };
     }
     if (cents > MAX_AMOUNT_CENTS) {
