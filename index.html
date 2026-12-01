@@ -1,0 +1,955 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#0a0d12">
+<title>科学计算器</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #0a0d12;
+    --panel-top: #161d26;
+    --panel-bottom: #121820;
+    --display-top: #0c1117;
+    --display-bottom: #0a0e13;
+    --key: #222b36;
+    --key-hover: #2a3542;
+    --key-active: #313d4c;
+    --key-sci: #1b232d;
+    --key-sci-hover: #24303c;
+    --key-num: #242e3a;
+    --key-op: #1d2a39;
+    --key-op-hover: #24364a;
+    --key-util: #1a222c;
+    --text: #e8eef7;
+    --muted: #8ba0b8;
+    --faint: #4f6072;
+    --accent: #4c9aff;
+    --accent-strong: #2f7df6;
+    --danger: #ff6b6b;
+    --radius: 13px;
+    --key-gap: 8px;
+    --font-ui: "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+    --font-mono: "Cascadia Code", "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  }
+
+  * {
+    box-sizing: border-box;
+  }
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+    min-height: 100dvh;
+    display: flex;
+    padding: clamp(12px, 3vw, 28px);
+    background:
+      radial-gradient(1100px 600px at 15% -10%, rgba(47, 125, 246, 0.12), transparent 60%),
+      radial-gradient(900px 500px at 110% 110%, rgba(76, 154, 255, 0.07), transparent 55%),
+      var(--bg);
+    color: var(--text);
+    font-family: var(--font-ui);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .calculator {
+    width: min(100%, 440px);
+    margin: auto;
+    padding: clamp(14px, 4vw, 22px);
+    background: linear-gradient(180deg, var(--panel-top) 0%, var(--panel-bottom) 100%);
+    border: 1px solid rgba(255, 255, 255, 0.06);
+    border-radius: 26px;
+    box-shadow:
+      0 30px 70px rgba(0, 0, 0, 0.55),
+      0 1px 0 rgba(255, 255, 255, 0.05) inset;
+  }
+
+  .calc-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 2px 4px 0;
+  }
+
+  .calc-title {
+    margin: 0;
+    font-size: 0.95rem;
+    font-weight: 600;
+    letter-spacing: 0.12em;
+    color: var(--muted);
+  }
+
+  .angle-toggle {
+    display: inline-flex;
+    gap: 2px;
+    padding: 3px;
+    background: rgba(4, 8, 12, 0.55);
+    border: 1px solid rgba(255, 255, 255, 0.06);
+    border-radius: 999px;
+  }
+
+  .angle-btn {
+    min-width: 52px;
+    padding: 8px 11px;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+    color: var(--muted);
+    font: inherit;
+    font-size: 0.78rem;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    cursor: pointer;
+    transition: background 0.15s ease, color 0.15s ease;
+  }
+
+  .angle-btn:hover {
+    color: var(--text);
+  }
+
+  .angle-btn.is-active {
+    background: #23303e;
+    color: #eaf2ff;
+    box-shadow: 0 1px 0 rgba(255, 255, 255, 0.06) inset;
+  }
+
+  .display {
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    gap: 4px;
+    min-height: 118px;
+    margin: 16px 0 14px;
+    padding: 16px 16px 12px;
+    background: linear-gradient(180deg, var(--display-top), var(--display-bottom));
+    border: 1px solid rgba(255, 255, 255, 0.05);
+    border-radius: 18px;
+    box-shadow: 0 10px 24px rgba(0, 0, 0, 0.25) inset;
+    overflow: hidden;
+    transition: border-color 0.15s ease;
+  }
+
+  .display:focus-within {
+    border-color: rgba(76, 154, 255, 0.35);
+  }
+
+  .expression {
+    width: 100%;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--text);
+    font-family: var(--font-mono);
+    font-size: clamp(1.15rem, 4.6vw, 1.45rem);
+    font-weight: 500;
+    line-height: 1.4;
+    letter-spacing: 0.01em;
+    text-align: right;
+    caret-color: var(--accent);
+    outline: none;
+  }
+
+  .expression::placeholder {
+    color: var(--faint);
+    font-weight: 400;
+  }
+
+  .preview {
+    min-height: 1.8em;
+    overflow-x: auto;
+    white-space: nowrap;
+    text-align: right;
+    font-size: clamp(1.55rem, 6.4vw, 2.15rem);
+    font-weight: 650;
+    line-height: 1.35;
+    color: var(--accent);
+    font-variant-numeric: tabular-nums;
+    scrollbar-width: none;
+  }
+
+  .preview::-webkit-scrollbar {
+    display: none;
+  }
+
+  .preview.is-error {
+    color: var(--danger);
+  }
+
+  .keys {
+    display: grid;
+    gap: var(--key-gap);
+  }
+
+  .sci-keys {
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 6px;
+    margin-bottom: 8px;
+  }
+
+  .main-keys {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .key {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 48px;
+    padding: 0 4px;
+    border: 1px solid rgba(255, 255, 255, 0.045);
+    border-radius: var(--radius);
+    background: var(--key);
+    color: var(--text);
+    font: inherit;
+    font-size: 1.02rem;
+    cursor: pointer;
+    user-select: none;
+    -webkit-user-select: none;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+    transition: background 0.12s ease, transform 0.06s ease, border-color 0.12s ease;
+  }
+
+  .key:hover {
+    background: var(--key-hover);
+  }
+
+  .key:active {
+    transform: translateY(1px);
+    background: var(--key-active);
+  }
+
+  .key:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  .sci-keys .key {
+    min-height: 42px;
+    padding: 0 2px;
+    border-color: rgba(255, 255, 255, 0.035);
+    background: var(--key-sci);
+    color: #c9d8ea;
+    font-size: clamp(0.68rem, 2.4vw, 0.86rem);
+  }
+
+  .sci-keys .key:hover {
+    background: var(--key-sci-hover);
+  }
+
+  .key-num {
+    min-height: 56px;
+    background: var(--key-num);
+    font-size: clamp(1.15rem, 4.6vw, 1.35rem);
+    font-weight: 500;
+  }
+
+  .key-op {
+    min-height: 56px;
+    background: var(--key-op);
+    color: #8fc0ff;
+    font-size: 1.3rem;
+  }
+
+  .key-op:hover {
+    background: var(--key-op-hover);
+  }
+
+  .key-util {
+    min-height: 46px;
+    background: var(--key-util);
+    color: var(--muted);
+    font-size: 0.95rem;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+  }
+
+  .key-util[data-action="clear"] {
+    color: #ff9b8f;
+  }
+
+  .key-equals {
+    min-height: 56px;
+    border-color: rgba(255, 255, 255, 0.12);
+    background: linear-gradient(180deg, #3f8dfd, var(--accent-strong));
+    color: #ffffff;
+    font-size: 1.35rem;
+    font-weight: 700;
+    box-shadow: 0 6px 16px rgba(47, 125, 246, 0.28);
+  }
+
+  .key-equals:hover {
+    background: linear-gradient(180deg, #4f98ff, #357ef4);
+  }
+
+  .span-2 {
+    grid-column: span 2;
+  }
+
+  @media (max-width: 380px) {
+    .calculator {
+      padding: 14px;
+      border-radius: 20px;
+    }
+
+    .keys {
+      gap: 6px;
+    }
+
+    .sci-keys {
+      gap: 5px;
+    }
+
+    .key {
+      border-radius: 11px;
+    }
+
+    .sci-keys .key {
+      font-size: 0.7rem;
+    }
+
+    .angle-btn {
+      min-width: 48px;
+    }
+  }
+
+  @media (max-height: 640px) {
+    .display {
+      min-height: 96px;
+      margin: 12px 0 10px;
+    }
+
+    .key-num,
+    .key-op,
+    .key-equals {
+      min-height: 48px;
+    }
+
+    .sci-keys .key {
+      min-height: 38px;
+    }
+  }
+</style>
+</head>
+<body>
+<main class="calculator" aria-label="科学计算器">
+  <header class="calc-header">
+    <h1 class="calc-title">科学计算器</h1>
+    <div class="angle-toggle" role="group" aria-label="角度单位">
+      <button type="button" class="angle-btn is-active" data-angle="DEG" aria-pressed="true">DEG</button>
+      <button type="button" class="angle-btn" data-angle="RAD" aria-pressed="false">RAD</button>
+    </div>
+  </header>
+
+  <section class="display" aria-label="显示区">
+    <input
+      id="expression"
+      class="expression"
+      type="text"
+      autocomplete="off"
+      autocapitalize="off"
+      autocorrect="off"
+      spellcheck="false"
+      aria-label="表达式"
+      placeholder="输入表达式"
+    >
+    <div id="preview" class="preview" aria-live="polite" aria-label="计算结果"></div>
+  </section>
+
+  <section class="keys sci-keys" aria-label="科学函数键">
+    <button type="button" class="key" data-function="sin">sin</button>
+    <button type="button" class="key" data-function="cos">cos</button>
+    <button type="button" class="key" data-function="tan">tan</button>
+    <button type="button" class="key" data-function="ln">ln</button>
+    <button type="button" class="key" data-function="log">log</button>
+    <button type="button" class="key" data-function="√">√</button>
+    <button type="button" class="key" data-insert="^2">x²</button>
+    <button type="button" class="key" data-insert="^">x^y</button>
+    <button type="button" class="key" data-insert="π">π</button>
+    <button type="button" class="key" data-insert="e">e</button>
+    <button type="button" class="key" data-insert="(">(</button>
+    <button type="button" class="key" data-insert=")">)</button>
+    <button type="button" class="key" data-action="sign" aria-label="正负号">±</button>
+    <button type="button" class="key" data-insert="%">%</button>
+  </section>
+
+  <section class="keys main-keys" aria-label="数字与运算键">
+    <button type="button" class="key key-util span-2" data-action="clear" aria-label="全部清除">AC</button>
+    <button type="button" class="key key-util span-2" data-action="backspace" aria-label="退格">⌫</button>
+    <button type="button" class="key key-num" data-insert="7">7</button>
+    <button type="button" class="key key-num" data-insert="8">8</button>
+    <button type="button" class="key key-num" data-insert="9">9</button>
+    <button type="button" class="key key-op" data-insert="÷">÷</button>
+    <button type="button" class="key key-num" data-insert="4">4</button>
+    <button type="button" class="key key-num" data-insert="5">5</button>
+    <button type="button" class="key key-num" data-insert="6">6</button>
+    <button type="button" class="key key-op" data-insert="×">×</button>
+    <button type="button" class="key key-num" data-insert="1">1</button>
+    <button type="button" class="key key-num" data-insert="2">2</button>
+    <button type="button" class="key key-num" data-insert="3">3</button>
+    <button type="button" class="key key-op" data-insert="−">−</button>
+    <button type="button" class="key key-num" data-insert="0">0</button>
+    <button type="button" class="key key-num" data-insert=".">.</button>
+    <button type="button" class="key key-equals" data-action="equals" aria-label="求值">=</button>
+    <button type="button" class="key key-op" data-insert="+">+</button>
+  </section>
+</main>
+
+<script id="calculator-engine">
+  'use strict';
+
+  /* =====================================================================
+     计算引擎：纯函数，不接触 DOM。
+     词法分析 → 递归下降解析 → 求值；表达式只按本文件定义的文法求值。
+     ===================================================================== */
+
+  class CalcError extends Error {
+    constructor(message) {
+      super(message);
+      this.name = 'CalcError';
+    }
+  }
+
+  const FUNCTION_NAMES = new Set(['sin', 'cos', 'tan', 'ln', 'log', '√']);
+  const CONSTANT_VALUES = new Map([['π', Math.PI]]);
+  const OPERATOR_ALIASES = new Map([
+    ['×', '*'],
+    ['÷', '/'],
+    ['−', '-'],
+    ['–', '-']
+  ]);
+
+  function isDigit(character) {
+    return character >= '0' && character <= '9';
+  }
+
+  /**
+   * 词法分析：把表达式字符串切成 token 数组。
+   * token 形如 { type, value }，类型有 number / operator / lparen / rparen /
+   * function / constant / percent / eof。
+   */
+  function tokenize(source) {
+    const tokens = [];
+    let index = 0;
+
+    while (index < source.length) {
+      const character = source[index];
+
+      if (/\s/.test(character)) {
+        index += 1;
+        continue;
+      }
+
+      if (isDigit(character) || (character === '.' && isDigit(source[index + 1]))) {
+        const start = index;
+        let dotCount = 0;
+        while (index < source.length && (isDigit(source[index]) || source[index] === '.')) {
+          if (source[index] === '.') dotCount += 1;
+          index += 1;
+        }
+        if (dotCount > 1) throw new CalcError('数字格式错误');
+        tokens.push({ type: 'number', value: Number(source.slice(start, index)) });
+        continue;
+      }
+
+      if (OPERATOR_ALIASES.has(character)) {
+        tokens.push({ type: 'operator', value: OPERATOR_ALIASES.get(character) });
+        index += 1;
+        continue;
+      }
+
+      if (character === '+' || character === '-' || character === '*' || character === '/') {
+        tokens.push({ type: 'operator', value: character });
+        index += 1;
+        continue;
+      }
+
+      if (character === '^') {
+        tokens.push({ type: 'operator', value: '^' });
+        index += 1;
+        continue;
+      }
+
+      if (character === '(') {
+        tokens.push({ type: 'lparen' });
+        index += 1;
+        continue;
+      }
+
+      if (character === ')') {
+        tokens.push({ type: 'rparen' });
+        index += 1;
+        continue;
+      }
+
+      if (character === '%') {
+        tokens.push({ type: 'percent' });
+        index += 1;
+        continue;
+      }
+
+      if (character === '√') {
+        tokens.push({ type: 'function', value: '√' });
+        index += 1;
+        continue;
+      }
+
+      if (CONSTANT_VALUES.has(character)) {
+        tokens.push({ type: 'constant', value: CONSTANT_VALUES.get(character) });
+        index += 1;
+        continue;
+      }
+
+      if (/[a-z]/i.test(character)) {
+        const start = index;
+        while (index < source.length && /[a-z]/i.test(source[index])) index += 1;
+        const word = source.slice(start, index);
+        if (FUNCTION_NAMES.has(word)) {
+          tokens.push({ type: 'function', value: word });
+        } else if (word === 'e') {
+          tokens.push({ type: 'constant', value: Math.E });
+        } else {
+          throw new CalcError('无法识别的函数或常量');
+        }
+        continue;
+      }
+
+      throw new CalcError('无法识别的字符');
+    }
+
+    tokens.push({ type: 'eof' });
+    return tokens;
+  }
+
+  /**
+   * 递归下降解析器，边解析边求值。
+   *
+   * 文法（优先级由低到高）：
+   *   expression := term (('+' | '-') term)*
+   *   term       := unary (('*' | '/') unary)*
+   *   unary      := ('+' | '-') unary | power
+   *   power      := postfix ('^' unary)?          // 右结合，指数允许一元负号
+   *   postfix    := primary '%'*
+   *   primary    := number | constant | function '(' expression ')' | '(' expression ')'
+   *
+   * 一元负号写在 power 之外，所以 -2^2 = -(2^2) = -4。
+   */
+  class Parser {
+    constructor(tokens, angleMode) {
+      this.tokens = tokens;
+      this.position = 0;
+      this.angleMode = angleMode === 'RAD' ? 'RAD' : 'DEG';
+    }
+
+    peek() {
+      return this.tokens[this.position];
+    }
+
+    matchOperator(...operators) {
+      const token = this.peek();
+      if (token.type === 'operator' && operators.includes(token.value)) {
+        this.position += 1;
+        return token.value;
+      }
+      return null;
+    }
+
+    expect(type, message) {
+      const token = this.peek();
+      if (token.type !== type) throw new CalcError(message);
+      this.position += 1;
+      return token;
+    }
+
+    parse() {
+      if (this.peek().type === 'eof') throw new CalcError('表达式为空');
+      const value = this.parseExpression();
+      if (this.peek().type !== 'eof') throw new CalcError('语法错误');
+      if (!Number.isFinite(value)) throw new CalcError('结果超出范围');
+      return value;
+    }
+
+    parseExpression() {
+      let value = this.parseTerm();
+      for (;;) {
+        const operator = this.matchOperator('+', '-');
+        if (!operator) return value;
+        const right = this.parseTerm();
+        value = operator === '+' ? value + right : value - right;
+      }
+    }
+
+    parseTerm() {
+      let value = this.parseUnary();
+      for (;;) {
+        const operator = this.matchOperator('*', '/');
+        if (!operator) return value;
+        const right = this.parseUnary();
+        if (operator === '*') {
+          value *= right;
+        } else {
+          if (right === 0) throw new CalcError('除数不能为零');
+          value /= right;
+        }
+      }
+    }
+
+    parseUnary() {
+      const operator = this.matchOperator('+', '-');
+      if (operator === '-') return -this.parseUnary();
+      if (operator === '+') return this.parseUnary();
+      return this.parsePower();
+    }
+
+    parsePower() {
+      const base = this.parsePostfix();
+      if (this.matchOperator('^')) {
+        const exponent = this.parseUnary();
+        const result = Math.pow(base, exponent);
+        if (Number.isNaN(result)) throw new CalcError('定义域错误');
+        return result;
+      }
+      return base;
+    }
+
+    parsePostfix() {
+      let value = this.parsePrimary();
+      while (this.peek().type === 'percent') {
+        this.position += 1;
+        value /= 100;
+      }
+      return value;
+    }
+
+    parsePrimary() {
+      const token = this.peek();
+
+      if (token.type === 'number' || token.type === 'constant') {
+        this.position += 1;
+        return token.value;
+      }
+
+      if (token.type === 'function') {
+        this.position += 1;
+        this.expect('lparen', '函数后面需要括号');
+        const argument = this.parseExpression();
+        this.expect('rparen', '缺少右括号');
+        return this.applyFunction(token.value, argument);
+      }
+
+      if (token.type === 'lparen') {
+        this.position += 1;
+        const value = this.parseExpression();
+        this.expect('rparen', '缺少右括号');
+        return value;
+      }
+
+      throw new CalcError('语法错误');
+    }
+
+    applyFunction(name, argument) {
+      if (name === 'ln' || name === 'log') {
+        if (argument <= 0) throw new CalcError('定义域错误');
+        return name === 'ln' ? Math.log(argument) : Math.log10(argument);
+      }
+
+      if (name === '√') {
+        if (argument < 0) throw new CalcError('定义域错误');
+        return Math.sqrt(argument);
+      }
+
+      const radians = this.angleMode === 'DEG' ? argument * Math.PI / 180 : argument;
+
+      if (name === 'tan' && Math.abs(Math.cos(radians)) < 1e-12) {
+        throw new CalcError('定义域错误');
+      }
+
+      let result;
+      if (name === 'sin') result = Math.sin(radians);
+      else if (name === 'cos') result = Math.cos(radians);
+      else result = Math.tan(radians);
+
+      // 三角函数在零点附近的浮点误差按 0 处理，例如 cos(90°) 显示 0。
+      return Math.abs(result) < 1e-12 ? 0 : result;
+    }
+  }
+
+  /**
+   * 解析并求值表达式。失败时抛出 CalcError。
+   */
+  function evaluateExpression(source, options) {
+    const text = source == null ? '' : String(source);
+    const angleMode = options && options.angleMode === 'RAD' ? 'RAD' : 'DEG';
+    const parser = new Parser(tokenize(text), angleMode);
+    return parser.parse();
+  }
+
+  /**
+   * 把数值格式化为展示文本：
+   * - 12 位有效数字，去掉浮点噪声；
+   * - 整数不带小数点；
+   * - 绝对值 ≥ 1e12 或 < 1e-9 时使用科学计数法；
+   * - -0 显示为 0。
+   */
+  function formatNumber(value) {
+    if (typeof value !== 'number' || Number.isNaN(value)) {
+      throw new CalcError('无效的数值');
+    }
+    if (!Number.isFinite(value)) {
+      throw new CalcError('结果超出范围');
+    }
+    if (value === 0) return '0';
+
+    const rounded = Number(value.toPrecision(12));
+    if (rounded === 0) return '0';
+
+    const magnitude = Math.abs(rounded);
+    if (magnitude >= 1e12 || magnitude < 1e-9) {
+      return formatScientific(rounded);
+    }
+
+    const exponent = Math.floor(Math.log10(magnitude));
+    const decimals = Math.max(0, Math.min(20, 11 - exponent));
+    let text = rounded.toFixed(decimals);
+    if (text.includes('.')) {
+      text = text.replace(/0+$/, '').replace(/\.$/, '');
+    }
+    return text === '-0' ? '0' : text;
+  }
+
+  function formatScientific(value) {
+    const [mantissa, exponent] = value.toExponential(11).split('e');
+    const trimmedMantissa = mantissa.includes('.')
+      ? mantissa.replace(/0+$/, '').replace(/\.$/, '')
+      : mantissa;
+    return `${trimmedMantissa}e${Number(exponent)}`;
+  }
+
+  globalThis.CalculatorEngine = Object.freeze({
+    tokenize,
+    evaluateExpression,
+    formatNumber,
+    CalcError
+  });
+</script>
+
+<script>
+  (function () {
+    'use strict';
+
+    const { evaluateExpression, formatNumber, CalcError } = window.CalculatorEngine;
+
+    const calculator = document.querySelector('.calculator');
+    const display = document.querySelector('.display');
+    const expressionInput = document.getElementById('expression');
+    const previewEl = document.getElementById('preview');
+
+    const INSERTABLE_CHARACTERS = new Set(['+', '-', '*', '/', '^', '(', ')', '.', '%']);
+
+    let angleMode = 'DEG';
+
+    function selectionStart() {
+      const start = expressionInput.selectionStart;
+      return start == null ? expressionInput.value.length : start;
+    }
+
+    function selectionEnd() {
+      const end = expressionInput.selectionEnd;
+      return end == null ? expressionInput.value.length : end;
+    }
+
+    function setCaret(position) {
+      const caret = Math.max(0, Math.min(position, expressionInput.value.length));
+      expressionInput.setSelectionRange(caret, caret);
+    }
+
+    function updatePreview() {
+      const value = expressionInput.value;
+      if (!value.trim()) {
+        previewEl.textContent = '';
+        previewEl.classList.remove('is-error');
+        return;
+      }
+
+      try {
+        const result = evaluateExpression(value, { angleMode });
+        previewEl.textContent = formatNumber(result);
+        previewEl.classList.remove('is-error');
+      } catch (error) {
+        if (!(error instanceof CalcError)) {
+          console.error(error);
+        }
+        previewEl.textContent = '错误';
+        previewEl.classList.add('is-error');
+      }
+    }
+
+    function replaceSelection(text, caretOffset) {
+      const start = selectionStart();
+      const end = selectionEnd();
+      const value = expressionInput.value;
+      expressionInput.value = value.slice(0, start) + text + value.slice(end);
+      const caret = start + (caretOffset == null ? text.length : caretOffset);
+      setCaret(caret);
+      updatePreview();
+    }
+
+    function insertText(text) {
+      replaceSelection(text);
+    }
+
+    function insertFunction(name) {
+      replaceSelection(name + '()', name.length + 1);
+    }
+
+    function toggleSign() {
+      const value = expressionInput.value;
+      const caret = selectionStart();
+      const numberMatch = value.slice(0, caret).match(/(\d+(?:\.\d*)?|\.\d+)$/);
+
+      if (!numberMatch) {
+        insertText('-');
+        return;
+      }
+
+      const numberStart = caret - numberMatch[0].length;
+      const minusIndex = numberStart - 1;
+
+      if (minusIndex >= 0 && value[minusIndex] === '-') {
+        const beforeMinus = minusIndex > 0 ? value[minusIndex - 1] : '';
+        const isUnaryMinus = beforeMinus === '' || '+-*/^('.includes(beforeMinus);
+        if (isUnaryMinus) {
+          expressionInput.value = value.slice(0, minusIndex) + value.slice(numberStart);
+          setCaret(caret - 1);
+          updatePreview();
+          return;
+        }
+      }
+
+      expressionInput.value = value.slice(0, numberStart) + '-' + value.slice(numberStart);
+      setCaret(caret + 1);
+      updatePreview();
+    }
+
+    function deleteLastCharacter() {
+      if (!expressionInput.value) return;
+      expressionInput.value = expressionInput.value.slice(0, -1);
+      setCaret(expressionInput.value.length);
+      updatePreview();
+    }
+
+    function clearAll() {
+      expressionInput.value = '';
+      setCaret(0);
+      updatePreview();
+    }
+
+    function setAngleMode(mode) {
+      angleMode = mode === 'RAD' ? 'RAD' : 'DEG';
+      calculator.querySelectorAll('[data-angle]').forEach((button) => {
+        const active = button.dataset.angle === angleMode;
+        button.classList.toggle('is-active', active);
+        button.setAttribute('aria-pressed', String(active));
+      });
+      updatePreview();
+    }
+
+    calculator.addEventListener('click', (event) => {
+      const button = event.target.closest('button');
+      if (!button || !calculator.contains(button)) return;
+
+      if (button.dataset.angle) {
+        setAngleMode(button.dataset.angle);
+        return;
+      }
+      if (button.dataset.function) {
+        insertFunction(button.dataset.function);
+        return;
+      }
+      if (button.dataset.insert !== undefined) {
+        insertText(button.dataset.insert);
+        return;
+      }
+
+      switch (button.dataset.action) {
+        case 'clear':
+          clearAll();
+          break;
+        case 'backspace':
+          deleteLastCharacter();
+          break;
+        case 'sign':
+          toggleSign();
+          break;
+        case 'equals':
+          updatePreview();
+          break;
+        default:
+          break;
+      }
+    });
+
+    // 按下按钮时保留输入框的焦点与光标，避免键盘输入失效。
+    calculator.addEventListener('mousedown', (event) => {
+      if (event.target.closest('button')) event.preventDefault();
+    });
+
+    expressionInput.addEventListener('input', updatePreview);
+
+    // 点击显示屏空白处（例如结果行）时回到表达式输入框。
+    display.addEventListener('click', (event) => {
+      if (event.target !== expressionInput) expressionInput.focus();
+    });
+
+    document.addEventListener('keydown', (event) => {
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
+
+      const key = event.key;
+      const inputFocused = document.activeElement === expressionInput;
+      const buttonFocused = document.activeElement && document.activeElement.tagName === 'BUTTON';
+
+      if (key === 'Enter') {
+        if (buttonFocused) return; // 让按钮保留原生键盘激活行为
+        event.preventDefault();
+        updatePreview();
+        return;
+      }
+
+      if (key === '=') {
+        event.preventDefault();
+        updatePreview();
+        return;
+      }
+
+      if (key === 'Escape') {
+        event.preventDefault();
+        clearAll();
+        return;
+      }
+
+      if (key === 'Backspace') {
+        if (!inputFocused) {
+          event.preventDefault();
+          deleteLastCharacter();
+        }
+        return;
+      }
+
+      if (inputFocused) return; // 输入框内的普通字符交给浏览器原生处理
+
+      if (buttonFocused && key === ' ') return;
+
+      if (/^[0-9]$/.test(key) || INSERTABLE_CHARACTERS.has(key)) {
+        event.preventDefault();
+        insertText(key);
+      }
+    });
+
+    setAngleMode('DEG');
+  })();
+</script>
+</body>
+</html>
