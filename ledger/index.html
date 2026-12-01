@@ -77,12 +77,24 @@
           </div>
         </div>
 
-        <div class="field">
-          <label for="bookkeeper">记账人<span class="required" aria-hidden="true">*</span></label>
-          <select id="bookkeeper" name="bookkeeper" aria-describedby="bookkeeper-field-error" aria-required="true">
-            <option value="我">我</option>
-          </select>
-          <p class="field-error" id="bookkeeper-field-error" role="alert" hidden></p>
+        <div class="field-row">
+          <div class="field">
+            <label for="bookkeeper">记账人<span class="required" aria-hidden="true">*</span></label>
+            <select id="bookkeeper" name="bookkeeper" aria-describedby="bookkeeper-field-error" aria-required="true">
+              <option value="我">我</option>
+            </select>
+            <p class="field-error" id="bookkeeper-field-error" role="alert" hidden></p>
+          </div>
+          <div class="field">
+            <label for="mood">心情（可选）</label>
+            <select id="mood" name="mood">
+              <option value="">未记录</option>
+              <option value="happy">😄 开心</option>
+              <option value="calm">🙂 平静</option>
+              <option value="heartache">😣 心疼</option>
+              <option value="impulsive">😡 冲动</option>
+            </select>
+          </div>
         </div>
 
         <div class="field">
@@ -112,6 +124,15 @@
           <label class="visually-hidden" for="filter-bookkeeper">按记账人筛选</label>
           <select id="filter-bookkeeper" class="filter-select">
             <option value="">全部记账人</option>
+          </select>
+          <label class="visually-hidden" for="filter-mood">按心情筛选</label>
+          <select id="filter-mood" class="filter-select">
+            <option value="">全部心情</option>
+            <option value="__unrecorded__">未记录</option>
+            <option value="happy">😄 开心</option>
+            <option value="calm">🙂 平静</option>
+            <option value="heartache">😣 心疼</option>
+            <option value="impulsive">😡 冲动</option>
           </select>
           <span class="list-count" id="list-count"></span>
         </div>
