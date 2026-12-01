@@ -164,7 +164,7 @@
     var rawList = Array.isArray(options) ? options : opts.categories;
     var categories = [];
     if (Array.isArray(rawList)) {
-      for (var i = 0; i < rawList.length && categories.length < MAX_CATEGORY_COUNT; i++) {
+      for (var i = 0; i < rawList.length; i++) {
         var name = normalizeCategoryName(rawList[i]);
         if (name !== '' && findCategory(categories, name) < 0) {
           categories.push(name);
@@ -224,7 +224,7 @@
   }
 
   /**
-   * 新增一个分类（纯函数，不修改入参）。
+   * 新增一个分类（纯函数，不修改入参）。总数达到上限时拒绝。
    * @param {Array} categories
    * @param {*} rawName
    * @returns {{ok: boolean, error: string|null, name: string, categories: Array}}
@@ -234,6 +234,9 @@
     var check = validateCategoryName(rawName, { existing: list });
     if (!check.ok) {
       return { ok: false, error: check.error, name: check.name, categories: list };
+    }
+    if (list.length >= MAX_CATEGORY_COUNT) {
+      return { ok: false, error: 'too-many', name: check.name, categories: list };
     }
     list.push(check.name);
     return { ok: true, error: null, name: check.name, categories: list };
@@ -353,6 +356,32 @@
       list[i] = copy;
     }
     return list;
+  }
+
+  /**
+   * 按当前分类列表归一化记录的分类：名称不在列表里时落到默认分类。
+   * 返回新对象（不修改入参），用于撤销删除等可能写入过期分类名的场景。
+   * @param {Object} entry
+   * @param {Array|{categories?: Array, defaultCategory?: string}} [options]
+   * @returns {Object}
+   */
+  function normalizeEntryCategory(entry, options) {
+    if (!isPlainObject(entry)) {
+      return entry;
+    }
+    var opts = resolveCategoryOptions(options);
+    var index = findCategory(opts.categories, entry.category);
+    var category = index >= 0 ? opts.categories[index] : opts.defaultCategory;
+    if (category === entry.category) {
+      return entry;
+    }
+    var copy = {};
+    var keys = Object.keys(entry);
+    for (var i = 0; i < keys.length; i++) {
+      copy[keys[i]] = entry[keys[i]];
+    }
+    copy.category = category;
+    return copy;
   }
 
   /**
@@ -871,6 +900,7 @@
     removeCategory: removeCategory,
     countEntriesUsingCategory: countEntriesUsingCategory,
     renameCategoryInEntries: renameCategoryInEntries,
+    normalizeEntryCategory: normalizeEntryCategory,
     sanitizeCategories: sanitizeCategories,
     loadCategories: loadCategories,
     saveCategories: saveCategories,

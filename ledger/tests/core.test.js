@@ -513,3 +513,75 @@ test('#8 分类列表参数化后原有校验、清洗与统计不回归', () =>
   assert.equal(Core.validateDraft({ amount: '1', date: '2026-12-01' }).value.category, '其他');
   assert.equal(Core.summarizeByCategory([entry(100, '餐饮')]).rows[0].category, '餐饮');
 });
+
+test('#8 分类总数上限 50：第 50 个可加，第 51 个被拒', () => {
+  const categories = [];
+  for (let i = 1; i <= 49; i += 1) {
+    categories.push('分类' + String(i).padStart(2, '0'));
+  }
+
+  const atLimit = Core.addCategory(categories, '最后一名');
+  assert.equal(atLimit.ok, true);
+  assert.equal(atLimit.categories.length, 50);
+  assert.equal(atLimit.categories.length, Core.MAX_CATEGORY_COUNT);
+
+  const over = Core.addCategory(atLimit.categories, '第 51 个');
+  assert.equal(over.ok, false);
+  assert.equal(over.error, 'too-many');
+  assert.deepEqual(over.categories, atLimit.categories);
+});
+
+test('#8 分类下拉与校验不再静默截断，最后一个分类可正常提交', () => {
+  const categories = [];
+  for (let i = 1; i <= 50; i += 1) {
+    categories.push('类' + String(i).padStart(2, '0'));
+  }
+  const options = { categories: categories, defaultCategory: categories[0] };
+
+  const resolved = Core.resolveCategoryOptions(options);
+  assert.equal(resolved.categories.length, 50);
+  assert.equal(resolved.categories[49], '类50');
+
+  const last = Core.validateDraft({ amount: '1', category: '类50', date: '2026-12-01' }, options);
+  assert.equal(last.ok, true);
+  assert.equal(last.value.category, '类50');
+
+  // 超过上限的原始列表也不应被静默截断（上限由 addCategory 把关）
+  const overflow = categories.concat('类51');
+  const resolvedOverflow = Core.resolveCategoryOptions(overflow);
+  assert.equal(resolvedOverflow.categories.length, 51);
+  assert.equal(resolvedOverflow.categories[50], '类51');
+  assert.equal(Core.validateDraft({ amount: '1', category: '类51', date: '2026-12-01' }, overflow).ok, true);
+});
+
+test('#8 撤销恢复的分类按当前列表归一化，合计与统计一致', () => {
+  const categories = ['餐饮', '交通', '杂项'];
+  const options = { categories: categories, defaultCategory: '杂项' };
+
+  const stale = entry(2500, '娱乐', { id: 'undo-1' });
+  const normalized = Core.normalizeEntryCategory(stale, options);
+  assert.equal(normalized.category, '杂项');
+  assert.equal(normalized.amount, 2500);
+  assert.equal(stale.category, '娱乐', '原记录不被修改');
+  assert.notEqual(normalized, stale);
+
+  const current = Core.normalizeEntryCategory(entry(1000, ' 餐饮 ', { id: 'a' }), options);
+  assert.equal(current.category, '餐饮');
+
+  // 参数为数组时按原有默认规则回退（优先「其他」，否则第一项）
+  assert.equal(Core.normalizeEntryCategory(stale, ['餐饮', '交通']).category, '餐饮');
+  assert.equal(Core.normalizeEntryCategory(stale, { categories: categories }).category, '餐饮');
+
+  const entries = [normalized, current];
+  const total = Core.totalCents(entries);
+  const summary = Core.summarizeByCategory(entries, options);
+  assert.equal(total, 3500);
+  assert.equal(summary.total, total);
+  assert.deepEqual(
+    summary.rows.map((row) => [row.category, row.amount]),
+    [
+      ['杂项', 2500],
+      ['餐饮', 1000]
+    ]
+  );
+});

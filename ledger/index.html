@@ -60,7 +60,7 @@
         <div class="field-row">
           <div class="field">
             <label for="category">类别</label>
-            <select id="category" name="category">
+            <select id="category" name="category" aria-describedby="category-field-error">
               <option value="餐饮">餐饮</option>
               <option value="交通">交通</option>
               <option value="购物">购物</option>
@@ -68,6 +68,7 @@
               <option value="娱乐">娱乐</option>
               <option value="其他">其他</option>
             </select>
+            <p class="field-error" id="category-field-error" role="alert" hidden></p>
           </div>
           <div class="field">
             <label for="date">日期</label>
@@ -78,7 +79,8 @@
 
         <div class="field">
           <label for="note">备注</label>
-          <input id="note" name="note" type="text" maxlength="80" autocomplete="off" placeholder="可选，例如：午饭">
+          <input id="note" name="note" type="text" maxlength="80" autocomplete="off" placeholder="可选，例如：午饭" aria-describedby="note-error">
+          <p class="field-error" id="note-error" role="alert" hidden></p>
         </div>
 
         <button class="btn-primary" type="submit">添加记录</button>
@@ -123,7 +125,7 @@
     <header class="modal-header">
       <div>
         <h2 id="settings-title">分类管理</h2>
-        <p class="modal-hint" id="settings-hint">名称 1–12 个字符，不能重名；有记录使用的分类不能删除。</p>
+        <p class="modal-hint" id="settings-hint">名称 1–12 个字符，最多 50 个分类，不能重名；有记录使用的分类不能删除。</p>
       </div>
       <button class="modal-close" id="settings-close" type="button" aria-label="关闭分类管理">×</button>
     </header>

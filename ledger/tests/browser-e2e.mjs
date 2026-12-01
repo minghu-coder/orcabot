@@ -288,6 +288,17 @@ const SNAPSHOT_EXPRESSION = `(() => {
       text: document.getElementById('amount-error').textContent,
       ariaInvalid: document.getElementById('amount').getAttribute('aria-invalid')
     },
+    categoryFieldError: {
+      hidden: document.getElementById('category-field-error').hidden,
+      text: document.getElementById('category-field-error').textContent,
+      ariaInvalid: document.getElementById('category').getAttribute('aria-invalid')
+    },
+    noteError: {
+      hidden: document.getElementById('note-error').hidden,
+      text: document.getElementById('note-error').textContent,
+      ariaInvalid: document.getElementById('note').getAttribute('aria-invalid')
+    },
+    focusedId: document.activeElement ? document.activeElement.id : null,
     currentAmount: document.getElementById('amount').value,
     dateValue: document.getElementById('date').value,
     formPresent: !!document.getElementById('entry-form'),
@@ -801,6 +812,47 @@ async function main() {
     view = await snapshot(cdp);
     check('#8 清除筛选后明细恢复', view.filterValue === '' && view.rows.length === 1);
 
+    // 撤销窗口内改名/删除分类：撤销条应消失，避免恢复出过期分类
+    await cdp.evaluate(`(() => {
+      const button = document.querySelector('#entry-list .entry button[data-action="delete"]');
+      if (!button) throw new Error('未找到待删除记录');
+      button.click();
+      return true;
+    })()`);
+    view = await snapshot(cdp);
+    check('#8 删除最后一笔后出现撤销', view.toastVisible && view.undoVisible, view.toastText);
+    check('#8 删除最后一笔后合计归零', view.total === '0.00' && view.rows.length === 0, view.total);
+
+    await openSettings(cdp);
+    await renameCategory(cdp, '萌宠', '萌宠旧');
+    view = await snapshot(cdp);
+    check('#8 改名后撤销条消失', !view.undoVisible && view.toastText.includes('改名为'), view.undoVisible + '/' + view.toastText);
+    check('#8 改名后分类同步且无残留记录', categoryNames(view).includes('萌宠旧') && view.rows.length === 0);
+    await closeSettings(cdp);
+    view = await snapshot(cdp);
+    check('#8 改名后合计与统计一致', view.total === '0.00' && view.stats.length === 0, view.total);
+
+    await addEntry(cdp, '6.66', '交通', '公交');
+    view = await snapshot(cdp);
+    check('#8 为删除分类测试准备一笔记录', view.rows.length === 1 && view.rows[0].category === '交通', view.total);
+    await cdp.evaluate(`(() => {
+      const button = document.querySelector('#entry-list .entry[data-category="交通"] button[data-action="delete"]');
+      if (!button) throw new Error('未找到交通记录');
+      button.click();
+      return true;
+    })()`);
+    view = await snapshot(cdp);
+    check('#8 删除交通记录后出现撤销', view.toastVisible && view.undoVisible, view.toastText);
+
+    await openSettings(cdp);
+    await clickCategoryAction(cdp, '交通', 'delete');
+    view = await snapshot(cdp);
+    check('#8 删除分类后撤销条消失', !view.undoVisible && view.toastText.includes('已删除分类'), view.undoVisible + '/' + view.toastText);
+    check('#8 删除分类后不再出现在下拉', !view.categoryOptions.includes('交通'), view.categoryOptions.join(','));
+    await closeSettings(cdp);
+    view = await snapshot(cdp);
+    check('#8 删除分类后合计与统计一致', view.total === '0.00' && view.stats.length === 0, view.total);
+
     // 旧数据里的未知分类按当前默认分类（已改名为「杂项」）解析
     await cdp.evaluate(
       "localStorage.setItem(window.LedgerCore.STORAGE_KEY, JSON.stringify([{ amount: 1234, category: '未知类别' }])); true"
@@ -837,6 +889,91 @@ async function main() {
       view.heading === '记账本' && view.formPresent && view.categoryOptions.length === 6,
       view.categoryOptions.join(',')
     );
+
+    // 分类数量上限：50 个可用，第 51 个被拒且有提示
+    const manyCategories = [];
+    for (let i = 1; i <= 50; i += 1) {
+      manyCategories.push('类' + String(i).padStart(2, '0'));
+    }
+    await cdp.evaluate(
+      `(() => {
+        localStorage.setItem(
+          window.LedgerCore.CATEGORY_STORAGE_KEY,
+          ${JSON.stringify(JSON.stringify({ version: 1, categories: manyCategories, default: '类50' }))}
+        );
+        localStorage.removeItem(window.LedgerCore.STORAGE_KEY);
+        return true;
+      })()`
+    );
+    await reloadPage(cdp);
+    view = await snapshot(cdp);
+    check(
+      '#8 50 个分类全部进入表单下拉',
+      view.categoryOptions.length === 50 && view.categoryOptions[49] === '类50',
+      view.categoryOptions.length + '/' + view.categoryOptions[49]
+    );
+
+    await openSettings(cdp);
+    view = await snapshot(cdp);
+    check('#8 分类列表显示 50 项', view.settingsCategories.length === 50, view.settingsCategories.length);
+
+    await addCategory(cdp, '第51个');
+    view = await snapshot(cdp);
+    check(
+      '#8 第 51 个分类被拒并提示',
+      !view.categoryError.hidden && view.categoryError.text === '分类数量已达上限（最多 50 个）。',
+      view.categoryError.text
+    );
+    check('#8 超限分类未写入', view.settingsCategories.length === 50 && !categoryNames(view).includes('第51个'));
+
+    await closeSettings(cdp);
+    await addEntry(cdp, '9.99', '类50', '边界');
+    view = await snapshot(cdp);
+    check(
+      '#8 第 50 个分类可正常记账',
+      view.rows.length === 1 && view.rows[0].category === '类50' && sameStats(view.stats, { 类50: 999 }),
+      JSON.stringify(statsMap(view.stats))
+    );
+
+    // category / note 校验错误要渲染并聚焦，不能静默拒绝
+    await cdp.evaluate(
+      `(() => {
+        const select = document.getElementById('category');
+        const option = document.createElement('option');
+        option.value = '幽灵分类';
+        option.textContent = '幽灵分类';
+        select.appendChild(option);
+        select.value = '幽灵分类';
+        document.getElementById('amount').value = '1';
+        document.getElementById('note').value = 'x'.repeat(81);
+        document.getElementById('entry-form').requestSubmit();
+        return true;
+      })()`
+    );
+    view = await snapshot(cdp);
+    check(
+      '#8 无效分类显示中文错误提示',
+      !view.categoryFieldError.hidden && view.categoryFieldError.text === '请选择有效的分类。',
+      view.categoryFieldError.text
+    );
+    check('#8 无效分类聚焦到分类选择', view.focusedId === 'category' && view.categoryFieldError.ariaInvalid === 'true', view.focusedId);
+    check(
+      '#8 超长备注显示中文错误提示',
+      !view.noteError.hidden && view.noteError.text === '备注不能超过 80 个字符。',
+      view.noteError.text
+    );
+    check('#8 校验失败不新增记录', view.rows.length === 1 && view.total === '9.99', view.total);
+
+    await cdp.evaluate(`(() => {
+      const note = document.getElementById('note');
+      note.value = '正常备注';
+      note.dispatchEvent(new Event('input', { bubbles: true }));
+      return true;
+    })()`);
+    view = await snapshot(cdp);
+    check('#8 备注错误在输入后清除', view.noteError.hidden && view.noteError.text === '');
+
+    await reloadPage(cdp);
 
     // 420px 移动端可用
     await cdp.send('Emulation.setDeviceMetricsOverride', {

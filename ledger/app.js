@@ -29,6 +29,7 @@
     'empty': '分类名称不能为空。',
     'invalid': '分类名称不能包含换行或控制字符。',
     'too-long': '分类名称不能超过 ' + Core.MAX_CATEGORY_NAME_LENGTH + ' 个字符。',
+    'too-many': '分类数量已达上限（最多 ' + Core.MAX_CATEGORY_COUNT + ' 个）。',
     'duplicate': '已存在同名分类。',
     'missing': '分类不存在，可能已被删除。',
     'in-use': '该分类还有记录，无法删除。',
@@ -42,9 +43,11 @@
     amount: document.getElementById('amount'),
     amountError: document.getElementById('amount-error'),
     category: document.getElementById('category'),
+    categoryFieldError: document.getElementById('category-field-error'),
     date: document.getElementById('date'),
     dateError: document.getElementById('date-error'),
     note: document.getElementById('note'),
+    noteError: document.getElementById('note-error'),
     total: document.getElementById('total-amount'),
     totalCount: document.getElementById('total-count'),
     list: document.getElementById('entry-list'),
@@ -297,6 +300,8 @@
       input.focus();
       return;
     }
+    // 待撤销的记录可能带着旧分类名，改名后不再允许撤销，避免恢复出过期分类。
+    hideToast();
     if (!result.renamed) {
       state.editingCategory = null;
       renderCategoryList();
@@ -336,6 +341,9 @@
       return;
     }
 
+    // 待撤销的记录可能带着已删除的分类名，删除分类后不再允许撤销。
+    hideToast();
+
     var wasDefault = state.defaultCategory === name;
     var formSelection = elements.category.value === name ? null : elements.category.value;
     var filterSelection = state.filter === name ? '' : state.filter;
@@ -368,7 +376,9 @@
 
   function clearFieldErrors() {
     setFieldError(elements.amount, elements.amountError, '');
+    setFieldError(elements.category, elements.categoryFieldError, '');
     setFieldError(elements.date, elements.dateError, '');
+    setFieldError(elements.note, elements.noteError, '');
   }
 
   function renderTotal() {
@@ -561,7 +571,12 @@
       return;
     }
     var undo = state.pendingUndo;
-    state.entries = Core.insertEntryAt(state.entries, undo.entry, undo.index);
+    // 分类可能在撤销窗口内被改名或删除，恢复前按当前分类列表归一化。
+    var restored = Core.normalizeEntryCategory(undo.entry, {
+      categories: state.categories,
+      defaultCategory: state.defaultCategory
+    });
+    state.entries = Core.insertEntryAt(state.entries, restored, undo.index);
     persist();
     render();
     showToast('已恢复删除的记录', null);
@@ -586,8 +601,18 @@
       if (validation.errors.amount) {
         setFieldError(elements.amount, elements.amountError, AMOUNT_ERRORS[validation.errors.amount] || '金额无效。');
       }
+      if (validation.errors.category) {
+        setFieldError(elements.category, elements.categoryFieldError, '请选择有效的分类。');
+      }
       if (validation.errors.date) {
         setFieldError(elements.date, elements.dateError, '请选择有效日期。');
+      }
+      if (validation.errors.note) {
+        setFieldError(
+          elements.note,
+          elements.noteError,
+          '备注不能超过 ' + Core.MAX_NOTE_LENGTH + ' 个字符。'
+        );
       }
       var firstInvalid = elements.form.querySelector('[aria-invalid="true"]');
       if (firstInvalid) {
@@ -710,8 +735,14 @@
     elements.amount.addEventListener('input', function () {
       setFieldError(elements.amount, elements.amountError, '');
     });
+    elements.category.addEventListener('change', function () {
+      setFieldError(elements.category, elements.categoryFieldError, '');
+    });
     elements.date.addEventListener('change', function () {
       setFieldError(elements.date, elements.dateError, '');
+    });
+    elements.note.addEventListener('input', function () {
+      setFieldError(elements.note, elements.noteError, '');
     });
     elements.toastUndo.addEventListener('click', undoDelete);
     elements.bannerClose.addEventListener('click', function () {
