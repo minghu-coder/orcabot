@@ -21,6 +21,7 @@
   var AMOUNT_ERRORS = {
     'empty': '请输入金额。',
     'invalid': '金额必须是数字，例如 12.50。',
+    'too-many-decimals': '金额最多两位小数。',
     'not-positive': '金额必须大于 0。',
     'too-large': '金额过大，单笔不能超过 9,999,999,999.99 元。'
   };

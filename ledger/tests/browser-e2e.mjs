@@ -267,6 +267,7 @@ const SNAPSHOT_EXPRESSION = `(() => {
       id: node.dataset.id,
       category: node.dataset.category,
       amountCents: Number(node.dataset.amount),
+      amountText: node.querySelector('.entry-amount').textContent,
       date: node.querySelector('.entry-date').textContent,
       note: node.querySelector('.entry-note').textContent
     })),
@@ -1006,6 +1007,54 @@ async function main() {
     check('#8 420px 移动端无横向溢出', mobileView.scrollWidth <= 421, mobileView.scrollWidth);
     await closeSettings(cdp);
     await cdp.send('Emulation.clearDeviceMetricsOverride');
+
+    // ---------- 金额最多两位小数 ----------
+    await submitAmount(cdp, '12.999');
+    view = await snapshot(cdp);
+    check(
+      '#2 12.999 被拒绝并提示最多两位小数',
+      !view.amountError.hidden && view.amountError.text === '金额最多两位小数。',
+      view.amountError.text
+    );
+    check('#2 12.999 不新增记录', view.rows.length === 0 && view.total === '0.00', view.rows.length + '/' + view.total);
+
+    await submitAmount(cdp, '1.005');
+    view = await snapshot(cdp);
+    check(
+      '#2 1.005 被拒绝并提示最多两位小数',
+      !view.amountError.hidden && view.amountError.text === '金额最多两位小数。',
+      view.amountError.text
+    );
+
+    await submitAmount(cdp, '0.001');
+    view = await snapshot(cdp);
+    check(
+      '#2 0.001 提示小数位而不是必须大于 0',
+      view.amountError.text === '金额最多两位小数。' && !view.amountError.text.includes('必须大于 0'),
+      view.amountError.text
+    );
+    check('#2 0.001 不新增记录', view.rows.length === 0 && view.total === '0.00', view.rows.length + '/' + view.total);
+
+    await addEntry(cdp, '12.3', '交通', '打车');
+    view = await snapshot(cdp);
+    check('#2 12.3 正常记账并按 1230 分存储', view.total === '12.30' && view.rows.length === 1, view.total + '/' + view.rows.length);
+    check('#2 12.3 存储为 1230 分', JSON.parse(view.stored).entries[0].amount === 1230, view.stored);
+    check('#2 12.3 展示为两位小数', view.rows[0].amountText === '¥12.30', view.rows[0].amountText);
+
+    await addEntry(cdp, '1.10', '购物', '纸巾');
+    view = await snapshot(cdp);
+    check(
+      '#2 1.10 正常记账并按 110 分存储',
+      view.total === '13.40' && JSON.parse(view.stored).entries[0].amount === 110,
+      view.total
+    );
+
+    await cdp.evaluate('localStorage.clear(); true');
+    await reloadPage(cdp);
+    await addEntry(cdp, '0.1', '餐饮', '早餐');
+    await addEntry(cdp, '0.2', '餐饮', '加餐');
+    view = await snapshot(cdp);
+    check('#2 0.1 + 0.2 合计仍为 0.30', view.total === '0.30', view.total);
 
     check('页面无未捕获异常', pageErrors.length === 0, pageErrors.join(' | '));
 
