@@ -631,3 +631,366 @@ test('#8 撤销恢复的分类按当前列表归一化，合计与统计一致',
     ]
   );
 });
+
+test('#11 新增记账人：空、超长、重名被拒，合法名称规范化后写入', () => {
+  const base = ['我'];
+
+  ['', '   ', '　　', null, undefined, 123].forEach((raw) => {
+    const result = Core.addBookkeeper(base, raw);
+    assert.equal(result.ok, false, '输入 ' + String(raw) + ' 应被拒绝');
+    assert.equal(result.error, 'empty');
+    assert.deepEqual(result.bookkeepers, base);
+  });
+
+  const tooLong = Core.addBookkeeper(base, '一'.repeat(13));
+  assert.equal(tooLong.ok, false);
+  assert.equal(tooLong.error, 'too-long');
+  assert.deepEqual(tooLong.bookkeepers, base);
+
+  const maxLength = Core.addBookkeeper(base, '一'.repeat(12));
+  assert.equal(maxLength.ok, true);
+  assert.equal(maxLength.name, '一'.repeat(12));
+
+  const duplicate = Core.addBookkeeper(base, ' 我 ');
+  assert.equal(duplicate.ok, false);
+  assert.equal(duplicate.error, 'duplicate');
+
+  const fullWidthDuplicate = Core.addBookkeeper(base, '　我　');
+  assert.equal(fullWidthDuplicate.ok, false);
+  assert.equal(fullWidthDuplicate.error, 'duplicate');
+
+  const spaced = Core.addBookkeeper(base, '  张　三 ');
+  assert.equal(spaced.ok, true);
+  assert.equal(spaced.name, '张 三');
+  const spacedDuplicate = Core.addBookkeeper(spaced.bookkeepers, '张三');
+  assert.equal(spacedDuplicate.ok, false);
+  assert.equal(spacedDuplicate.error, 'duplicate');
+
+  assert.deepEqual(base, ['我'], '原记账人列表不被修改');
+});
+
+test('#11 记账人总数上限 50：第 50 个可加，第 51 个被拒', () => {
+  const bookkeepers = ['我'];
+  for (let i = 1; i <= 48; i += 1) {
+    bookkeepers.push('人' + String(i).padStart(2, '0'));
+  }
+
+  const atLimit = Core.addBookkeeper(bookkeepers, '最后一名');
+  assert.equal(atLimit.ok, true);
+  assert.equal(atLimit.bookkeepers.length, 50);
+  assert.equal(atLimit.bookkeepers.length, Core.MAX_BOOKKEEPER_COUNT);
+
+  const over = Core.addBookkeeper(atLimit.bookkeepers, '第51个');
+  assert.equal(over.ok, false);
+  assert.equal(over.error, 'too-many');
+  assert.deepEqual(over.bookkeepers, atLimit.bookkeepers);
+});
+
+test('#11 改名记账人：历史记录同步，重名被拒，加载幂等', () => {
+  const bookkeepers = ['我', '小明'];
+  const entries = [
+    entry(1000, '餐饮', { id: 'a', bookkeeper: '小明' }),
+    entry(500, '交通', { id: 'b', bookkeeper: '我' }),
+    entry(300, '购物', { id: 'c' })
+  ];
+
+  const rename = Core.renameBookkeeper(bookkeepers, '小明', '小李');
+  assert.equal(rename.ok, true);
+  assert.equal(rename.renamed, true);
+  assert.equal(rename.name, '小李');
+  assert.deepEqual(rename.bookkeepers, ['我', '小李']);
+
+  const updated = Core.renameBookkeeperInEntries(entries, rename.previous, rename.name);
+  assert.equal(updated[0].bookkeeper, '小李');
+  assert.equal(updated[1].bookkeeper, '我');
+  assert.equal('bookkeeper' in updated[2], false, '旧记录保持未指定');
+  assert.equal(entries[0].bookkeeper, '小明', '原记录不被修改');
+
+  // 重写后的记录按当前配置清洗是幂等的，不会再次改写
+  const loaded = Core.sanitizeEntries(updated, {
+    today: '2026-12-01',
+    bookkeepers: rename.bookkeepers,
+    defaultBookkeeper: '我'
+  });
+  assert.deepEqual(
+    loaded.entries.map((item) => item.bookkeeper),
+    ['小李', '我', undefined]
+  );
+  assert.equal(loaded.repaired, 0, '带新名的记录加载时不需要再次改写');
+  const reloaded = Core.sanitizeEntries(loaded.entries, {
+    today: '2026-12-01',
+    bookkeepers: rename.bookkeepers,
+    defaultBookkeeper: '我'
+  });
+  assert.deepEqual(reloaded.entries, loaded.entries);
+
+  const duplicate = Core.renameBookkeeper(rename.bookkeepers, '小李', ' 我 ');
+  assert.equal(duplicate.ok, false);
+  assert.equal(duplicate.error, 'duplicate');
+  assert.deepEqual(duplicate.bookkeepers, rename.bookkeepers);
+
+  const fullWidthDuplicate = Core.renameBookkeeper(rename.bookkeepers, '小李', '　我　');
+  assert.equal(fullWidthDuplicate.ok, false);
+  assert.equal(fullWidthDuplicate.error, 'duplicate');
+
+  const self = Core.renameBookkeeper(rename.bookkeepers, '小李', ' 小李 ');
+  assert.equal(self.ok, true);
+  assert.equal(self.renamed, false);
+  assert.deepEqual(self.bookkeepers, rename.bookkeepers);
+
+  const tooLong = Core.renameBookkeeper(rename.bookkeepers, '小李', '一'.repeat(13));
+  assert.equal(tooLong.ok, false);
+  assert.equal(tooLong.error, 'too-long');
+
+  const missing = Core.renameBookkeeper(rename.bookkeepers, '不存在', '新名称');
+  assert.equal(missing.ok, false);
+  assert.equal(missing.error, 'missing');
+});
+
+test('#11 删除记账人：使用中被拒，未使用时成功，最后一个被拒', () => {
+  const bookkeepers = ['我', '小明', '临时'];
+  const entries = [
+    entry(1000, '餐饮', { id: 'a', bookkeeper: '小明' }),
+    entry(100, '交通', { id: 'b', bookkeeper: '小明' }),
+    entry(500, '购物', { id: 'c', bookkeeper: '我' })
+  ];
+
+  const blocked = Core.removeBookkeeper(bookkeepers, '小明', entries);
+  assert.equal(blocked.ok, false);
+  assert.equal(blocked.error, 'in-use');
+  assert.equal(blocked.usage, 2);
+  assert.deepEqual(blocked.bookkeepers, bookkeepers);
+
+  const removed = Core.removeBookkeeper(bookkeepers, '临时', entries);
+  assert.equal(removed.ok, true);
+  assert.deepEqual(removed.bookkeepers, ['我', '小明']);
+
+  const last = Core.removeBookkeeper(['我'], '我', []);
+  assert.equal(last.ok, false);
+  assert.equal(last.error, 'last');
+
+  const missing = Core.removeBookkeeper(bookkeepers, '不存在', entries);
+  assert.equal(missing.ok, false);
+  assert.equal(missing.error, 'missing');
+
+  assert.equal(Core.countEntriesUsingBookkeeper(entries, '小明'), 2);
+  assert.equal(Core.countEntriesUsingBookkeeper(entries, '不存在'), 0);
+  // 没有记账人的旧记录不参与使用统计
+  assert.equal(Core.countEntriesUsingBookkeeper([entry(100, '餐饮', { id: 'old' })], '我'), 0);
+});
+
+test('#11 记账人配置持久化往返并带版本号', () => {
+  const storage = makeStorage();
+  const bookkeepers = ['我', '小明', '小红'];
+  assert.equal(Core.saveBookkeepers(storage, bookkeepers, '我'), true);
+
+  const raw = JSON.parse(storage.getItem(Core.BOOKKEEPER_STORAGE_KEY));
+  assert.deepEqual(raw, { version: 1, bookkeepers: bookkeepers, default: '我' });
+
+  const loaded = Core.loadBookkeepers(storage);
+  assert.equal(loaded.issue, null);
+  assert.deepEqual(loaded.bookkeepers, bookkeepers);
+  assert.equal(loaded.defaultBookkeeper, '我');
+
+  // 重复加载结果一致，不会反复改写
+  const again = Core.loadBookkeepers(storage);
+  assert.deepEqual(again, loaded);
+  assert.deepEqual(JSON.parse(storage.getItem(Core.BOOKKEEPER_STORAGE_KEY)), raw);
+
+  // 默认记账人不在列表时回退到第一个
+  const second = makeStorage();
+  assert.equal(Core.saveBookkeepers(second, ['A', 'B'], 'missing'), true);
+  const loadedSecond = Core.loadBookkeepers(second);
+  assert.equal(loadedSecond.defaultBookkeeper, 'A');
+  assert.equal(Core.resolveDefaultBookkeeper(['我', '小明'], '小明'), '小明');
+  assert.equal(Core.resolveDefaultBookkeeper(['我', '小明'], '不存在'), '我');
+
+  assert.equal(Core.saveBookkeepers(null, bookkeepers, '我'), false);
+  assert.equal(Core.saveBookkeepers(makeStorage(), [], '我'), false);
+  assert.equal(Core.saveBookkeepers(makeStorage(), ['我', '我'], '我'), false);
+  assert.equal(Core.loadBookkeepers(null).issue, 'unavailable');
+  assert.deepEqual(Core.loadBookkeepers(null).bookkeepers, Core.DEFAULT_BOOKKEEPERS);
+});
+
+test('#11 记账人配置坏数据与空列表回退默认记账人', () => {
+  const defaults = Core.DEFAULT_BOOKKEEPERS.slice();
+  const cases = [
+    null,
+    'oops',
+    [],
+    {},
+    { version: 1 },
+    { version: 1, bookkeepers: [] },
+    { version: 1, bookkeepers: ['我', '我'], default: '我' },
+    { version: 1, bookkeepers: ['我', ''], default: '我' },
+    { version: 1, bookkeepers: ['我', null], default: '我' },
+    { version: 1, bookkeepers: ['我'], default: '不存在' },
+    { version: 1, bookkeepers: ['我', '小明'] },
+    { version: 1, bookkeepers: ['一'.repeat(13)], default: '一'.repeat(13) },
+    { version: 2, bookkeepers: ['我'], default: '我' }
+  ];
+
+  cases.forEach((raw, index) => {
+    const sanitized = Core.sanitizeBookkeepers(raw);
+    assert.equal(sanitized.issue, 'invalid', '用例 ' + index + ' 的 issue');
+    assert.deepEqual(sanitized.bookkeepers, defaults, '用例 ' + index + ' 回退默认记账人');
+    assert.equal(sanitized.defaultBookkeeper, '我');
+  });
+
+  const corrupt = makeStorage({ [Core.BOOKKEEPER_STORAGE_KEY]: '{not valid json' });
+  const loadedCorrupt = Core.loadBookkeepers(corrupt);
+  assert.equal(loadedCorrupt.issue, 'corrupt');
+  assert.deepEqual(loadedCorrupt.bookkeepers, defaults);
+
+  const empty = makeStorage();
+  const loadedEmpty = Core.loadBookkeepers(empty);
+  assert.equal(loadedEmpty.issue, null);
+  assert.deepEqual(loadedEmpty.bookkeepers, defaults);
+  assert.equal(loadedEmpty.defaultBookkeeper, '我');
+});
+
+test('#11 旧记录没有记账人时保留未指定，合计与分类统计不受影响', () => {
+  const options = {
+    today: '2026-12-01',
+    bookkeepers: ['我', '小明'],
+    defaultBookkeeper: '我'
+  };
+  const raw = [
+    { id: 'old', amount: 1000, category: '餐饮', date: '2026-12-01', note: '' },
+    { id: 'a', amount: 2500, category: '交通', date: '2026-12-01', note: '', bookkeeper: '小明' },
+    { id: 'b', amount: 500, category: '餐饮', date: '2026-12-01', note: '', bookkeeper: '已删除' },
+    { id: 'c', amount: 300, category: '餐饮', date: '2026-12-01', note: '', bookkeeper: 7 },
+    { id: 'd', amount: 200, category: '餐饮', date: '2026-12-01', note: '', bookkeeper: ' 小明 ' }
+  ];
+
+  const sanitized = Core.sanitizeEntries(raw, options);
+  assert.equal(sanitized.entries.length, 5);
+  assert.equal('bookkeeper' in sanitized.entries[0], false, '旧记录保持未指定');
+  assert.equal(sanitized.entries[1].bookkeeper, '小明');
+  assert.equal(sanitized.entries[2].bookkeeper, '我', '过期名字落到默认记账人');
+  assert.equal('bookkeeper' in sanitized.entries[3], false);
+  assert.equal(sanitized.entries[4].bookkeeper, '小明');
+  assert.equal(sanitized.repaired, 3);
+
+  const total = Core.totalCents(sanitized.entries);
+  assert.equal(total, 4500);
+  const summary = Core.summarizeByCategory(sanitized.entries);
+  assert.equal(summary.total, total);
+  assert.deepEqual(
+    summary.rows.map((row) => [row.category, row.amount, row.count]),
+    [
+      ['交通', 2500, 1],
+      ['餐饮', 2000, 4]
+    ]
+  );
+
+  // 存储往返后「未指定」仍是未指定
+  const storage = makeStorage();
+  assert.equal(Core.saveEntries(storage, sanitized.entries), true);
+  const loaded = Core.loadEntries(storage, options);
+  assert.deepEqual(loaded.entries, sanitized.entries);
+  assert.equal(Core.totalCents(loaded.entries), 4500);
+});
+
+test('#11 按记账人筛选明细，未指定单独一组', () => {
+  const entries = [
+    entry(1000, '餐饮', { id: 'a', bookkeeper: '小明' }),
+    entry(500, '交通', { id: 'b', bookkeeper: '我' }),
+    entry(300, '购物', { id: 'c' }),
+    entry(200, '餐饮', { id: 'd', bookkeeper: ' 小明 ' })
+  ];
+
+  assert.deepEqual(
+    Core.filterEntriesByBookkeeper(entries, '').map((item) => item.id),
+    ['a', 'b', 'c', 'd']
+  );
+  assert.deepEqual(
+    Core.filterEntriesByBookkeeper(entries, '小明').map((item) => item.id),
+    ['a', 'd']
+  );
+  assert.deepEqual(
+    Core.filterEntriesByBookkeeper(entries, Core.BOOKKEEPER_FILTER_UNASSIGNED).map((item) => item.id),
+    ['c']
+  );
+  assert.deepEqual(Core.filterEntriesByBookkeeper(entries, '不存在'), []);
+  assert.equal(entries.length, 4, '原数组不被修改');
+});
+
+test('#11 撤销恢复按当前记账人列表归一化，合计与统计一致', () => {
+  const options = { bookkeepers: ['我', '小明'], defaultBookkeeper: '我' };
+
+  const stale = entry(2500, '餐饮', { id: 'undo-1', bookkeeper: '已删除' });
+  const normalized = Core.normalizeEntryBookkeeper(stale, options);
+  assert.equal(normalized.bookkeeper, '我');
+  assert.equal(normalized.amount, 2500);
+  assert.equal(stale.bookkeeper, '已删除', '原记录不被修改');
+  assert.notEqual(normalized, stale);
+
+  const renamedAway = entry(1000, '交通', { id: 'undo-2', bookkeeper: '小明' });
+  const afterRename = Core.normalizeEntryBookkeeper(renamedAway, {
+    bookkeepers: ['我', '小李'],
+    defaultBookkeeper: '我'
+  });
+  assert.equal(afterRename.bookkeeper, '我', '改名后的过期名字落到默认记账人');
+
+  const current = Core.normalizeEntryBookkeeper(
+    entry(800, '餐饮', { id: 'undo-3', bookkeeper: ' 小明 ' }),
+    options
+  );
+  assert.equal(current.bookkeeper, '小明');
+
+  const old = entry(300, '购物', { id: 'undo-4' });
+  const normalizedOld = Core.normalizeEntryBookkeeper(old, options);
+  assert.equal('bookkeeper' in normalizedOld, false, '旧记录仍为未指定');
+
+  const entries = [normalized, afterRename, current, normalizedOld];
+  const total = Core.totalCents(entries);
+  const summary = Core.summarizeByCategory(entries);
+  assert.equal(total, 4600);
+  assert.equal(summary.total, total);
+  assert.deepEqual(
+    summary.rows.map((row) => [row.category, row.amount]),
+    [
+      ['餐饮', 3300],
+      ['交通', 1000],
+      ['购物', 300]
+    ]
+  );
+});
+
+test('#11 表单校验：记账人默认、非法值被拒并返回错误码', () => {
+  const options = {
+    categories: Core.DEFAULT_CATEGORIES.slice(),
+    defaultCategory: '其他',
+    bookkeepers: ['我', '小明'],
+    defaultBookkeeper: '我'
+  };
+
+  const valid = Core.validateDraft(
+    { amount: '10', category: '餐饮', date: '2026-12-01', bookkeeper: '小明' },
+    options
+  );
+  assert.equal(valid.ok, true);
+  assert.equal(valid.value.bookkeeper, '小明');
+
+  const invalid = Core.validateDraft(
+    { amount: '10', category: '餐饮', date: '2026-12-01', bookkeeper: '幽灵' },
+    options
+  );
+  assert.equal(invalid.ok, false);
+  assert.equal(invalid.errors.bookkeeper, 'invalid');
+
+  const fallback = Core.validateDraft(
+    { amount: '10', category: '餐饮', date: '2026-12-01', bookkeeper: '' },
+    options
+  );
+  assert.equal(fallback.ok, true);
+  assert.equal(fallback.value.bookkeeper, '我');
+
+  const spaced = Core.validateDraft(
+    { amount: '10', category: '餐饮', date: '2026-12-01', bookkeeper: ' 小明 ' },
+    options
+  );
+  assert.equal(spaced.ok, true);
+  assert.equal(spaced.value.bookkeeper, '小明');
+});

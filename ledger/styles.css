@@ -476,6 +476,11 @@ select[aria-invalid="true"]:focus {
   white-space: nowrap;
 }
 
+.entry-bookkeeper {
+  flex: none;
+  color: var(--muted);
+}
+
 .entry-delete {
   flex: none;
   padding: 6px 9px;
@@ -692,6 +697,39 @@ select[aria-invalid="true"]:focus {
   margin-bottom: 14px;
 }
 
+.settings-tabs {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 14px;
+  padding: 3px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.settings-tab {
+  flex: 1;
+  padding: 8px 10px;
+  background: transparent;
+  border: 0;
+  border-radius: 9px;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.82rem;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.settings-tab:hover {
+  color: var(--text);
+}
+
+.settings-tab.is-active {
+  background: rgba(76, 154, 255, 0.16);
+  color: #9cc6ff;
+}
+
 .category-add-row {
   display: grid;
   grid-template-columns: 1fr auto;
@@ -821,13 +859,15 @@ select[aria-invalid="true"]:focus {
 
 .list-tools {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: 8px 10px;
 }
 
 .filter-select {
   width: auto;
   min-width: 118px;
+  max-width: 100%;
   padding: 6px 10px;
   border-radius: 9px;
   font-size: 0.76rem;
@@ -836,6 +876,7 @@ select[aria-invalid="true"]:focus {
 .btn-settings:focus-visible,
 .btn-secondary:focus-visible,
 .modal-close:focus-visible,
+.settings-tab:focus-visible,
 .category-row-actions button:focus-visible,
 .filter-select:focus-visible {
   outline: 2px solid var(--accent);

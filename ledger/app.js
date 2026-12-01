@@ -37,6 +37,19 @@
     'last': '至少要保留一个分类。'
   };
 
+  var BOOKKEEPER_ERRORS = {
+    'empty': '记账人名称不能为空。',
+    'invalid': '记账人名称不能包含换行或控制字符。',
+    'too-long': '记账人名称不能超过 ' + Core.MAX_BOOKKEEPER_NAME_LENGTH + ' 个字符。',
+    'too-many': '记账人数量已达上限（最多 ' + Core.MAX_BOOKKEEPER_COUNT + ' 个）。',
+    'duplicate': '已存在同名记账人。',
+    'missing': '记账人不存在，可能已被删除。',
+    'in-use': '该记账人还有记录，无法删除。',
+    'last': '至少要保留一个记账人。'
+  };
+
+  var UNASSIGNED_LABEL = Core.UNASSIGNED_BOOKKEEPER_LABEL;
+
   var UNDO_WINDOW_MS = 8000;
 
   var elements = {
@@ -45,6 +58,8 @@
     amountError: document.getElementById('amount-error'),
     category: document.getElementById('category'),
     categoryFieldError: document.getElementById('category-field-error'),
+    bookkeeper: document.getElementById('bookkeeper'),
+    bookkeeperFieldError: document.getElementById('bookkeeper-field-error'),
     date: document.getElementById('date'),
     dateError: document.getElementById('date-error'),
     note: document.getElementById('note'),
@@ -63,13 +78,24 @@
     toastMessage: document.getElementById('toast-message'),
     toastUndo: document.getElementById('toast-undo'),
     filterCategory: document.getElementById('filter-category'),
+    filterBookkeeper: document.getElementById('filter-bookkeeper'),
     settingsOpen: document.getElementById('settings-open'),
     settingsBackdrop: document.getElementById('settings-backdrop'),
     settingsClose: document.getElementById('settings-close'),
+    settingsTitle: document.getElementById('settings-title'),
+    settingsHint: document.getElementById('settings-hint'),
+    tabCategories: document.getElementById('tab-categories'),
+    tabBookkeepers: document.getElementById('tab-bookkeepers'),
+    categoryPanel: document.getElementById('category-panel'),
+    bookkeeperPanel: document.getElementById('bookkeeper-panel'),
     categoryAddForm: document.getElementById('category-add-form'),
     newCategory: document.getElementById('new-category'),
     categoryError: document.getElementById('category-error'),
-    categoryList: document.getElementById('category-list')
+    categoryList: document.getElementById('category-list'),
+    bookkeeperAddForm: document.getElementById('bookkeeper-add-form'),
+    newBookkeeper: document.getElementById('new-bookkeeper'),
+    bookkeeperError: document.getElementById('bookkeeper-error'),
+    bookkeeperList: document.getElementById('bookkeeper-list')
   };
 
   var state = {
@@ -77,8 +103,13 @@
     entries: [],
     categories: Core.DEFAULT_CATEGORIES.slice(),
     defaultCategory: Core.DEFAULT_CATEGORY,
+    bookkeepers: Core.DEFAULT_BOOKKEEPERS.slice(),
+    defaultBookkeeper: Core.DEFAULT_BOOKKEEPER,
     filter: '',
+    filterBookkeeper: '',
     editingCategory: null,
+    editingBookkeeper: null,
+    settingsTab: 'categories',
     pendingUndo: null,
     toastTimer: null
   };
@@ -137,6 +168,17 @@
     var ok = Core.saveCategories(state.storage, state.categories, state.defaultCategory);
     if (!ok) {
       showBanner('无法保存分类设置（可能空间已满或被浏览器限制），分类改动可能在刷新后丢失。', 'error');
+    }
+    return ok;
+  }
+
+  function persistBookkeepers() {
+    if (!state.storage) {
+      return false;
+    }
+    var ok = Core.saveBookkeepers(state.storage, state.bookkeepers, state.defaultBookkeeper);
+    if (!ok) {
+      showBanner('无法保存记账人设置（可能空间已满或被浏览器限制），记账人改动可能在刷新后丢失。', 'error');
     }
     return ok;
   }
@@ -236,10 +278,13 @@
 
   function openSettings() {
     state.editingCategory = null;
+    state.editingBookkeeper = null;
     setCategoryAddError('');
+    setBookkeeperAddError('');
     renderCategoryList();
+    renderBookkeeperList();
     elements.settingsBackdrop.hidden = false;
-    elements.newCategory.focus();
+    switchSettingsTab('categories');
   }
 
   function closeSettings() {
@@ -248,6 +293,7 @@
     }
     elements.settingsBackdrop.hidden = true;
     state.editingCategory = null;
+    state.editingBookkeeper = null;
     elements.settingsOpen.focus();
   }
 
@@ -363,6 +409,232 @@
     showToast('已删除分类「' + name + '」', null);
   }
 
+  function bookkeeperUsageCounts() {
+    var counts = Object.create(null);
+    state.entries.forEach(function (entry) {
+      if (!entry || !entry.bookkeeper) {
+        return;
+      }
+      counts[entry.bookkeeper] = (counts[entry.bookkeeper] || 0) + 1;
+    });
+    return counts;
+  }
+
+  function findBookkeeperRow(name) {
+    var rows = elements.bookkeeperList.querySelectorAll('.bookkeeper-row');
+    for (var i = 0; i < rows.length; i++) {
+      if (rows[i].dataset.bookkeeper === name) {
+        return rows[i];
+      }
+    }
+    return null;
+  }
+
+  function showBookkeeperRowError(name, message) {
+    var row = findBookkeeperRow(name);
+    if (!row) {
+      return;
+    }
+    var error = row.querySelector('.category-row-error');
+    error.textContent = message;
+    error.hidden = false;
+  }
+
+  function setBookkeeperAddError(message) {
+    if (message) {
+      elements.newBookkeeper.setAttribute('aria-invalid', 'true');
+      elements.bookkeeperError.textContent = message;
+      elements.bookkeeperError.hidden = false;
+    } else {
+      elements.newBookkeeper.removeAttribute('aria-invalid');
+      elements.bookkeeperError.textContent = '';
+      elements.bookkeeperError.hidden = true;
+    }
+  }
+
+  function renderBookkeeperList() {
+    var counts = bookkeeperUsageCounts();
+    elements.bookkeeperList.textContent = '';
+
+    state.bookkeepers.forEach(function (name) {
+      var row = el('li', 'category-row bookkeeper-row');
+      row.dataset.bookkeeper = name;
+
+      var main = el('div', 'category-row-main');
+      if (state.editingBookkeeper === name) {
+        var input = document.createElement('input');
+        input.type = 'text';
+        input.className = 'rename-input';
+        input.value = name;
+        input.setAttribute('aria-label', '记账人「' + name + '」的新名称');
+        main.appendChild(input);
+      } else {
+        main.appendChild(el('span', 'category-name', name));
+      }
+
+      if (name === state.defaultBookkeeper) {
+        main.appendChild(el('span', 'category-badge', '默认'));
+      }
+      main.appendChild(el('span', 'category-usage', (counts[name] || 0) + ' 笔记录'));
+
+      var actions = el('div', 'category-row-actions');
+      if (state.editingBookkeeper === name) {
+        actions.appendChild(categoryButton('save', '保存', 'category-save'));
+        actions.appendChild(categoryButton('cancel', '取消', 'category-cancel'));
+      } else {
+        actions.appendChild(categoryButton('rename', '改名', 'category-rename'));
+        actions.appendChild(categoryButton('delete', '删除', 'category-delete'));
+      }
+
+      var error = el('p', 'field-error category-row-error');
+      error.hidden = true;
+
+      row.appendChild(main);
+      row.appendChild(actions);
+      row.appendChild(error);
+      elements.bookkeeperList.appendChild(row);
+    });
+  }
+
+  function switchSettingsTab(tab) {
+    state.settingsTab = tab === 'bookkeepers' ? 'bookkeepers' : 'categories';
+    var showBookkeepers = state.settingsTab === 'bookkeepers';
+
+    elements.tabCategories.classList.toggle('is-active', !showBookkeepers);
+    elements.tabBookkeepers.classList.toggle('is-active', showBookkeepers);
+    elements.tabCategories.setAttribute('aria-selected', showBookkeepers ? 'false' : 'true');
+    elements.tabBookkeepers.setAttribute('aria-selected', showBookkeepers ? 'true' : 'false');
+    elements.categoryPanel.hidden = showBookkeepers;
+    elements.bookkeeperPanel.hidden = !showBookkeepers;
+
+    if (showBookkeepers) {
+      elements.settingsTitle.textContent = '记账人管理';
+      elements.settingsHint.textContent =
+        '名称 1–12 个字符，最多 50 个记账人，不能重名；有记录使用的记账人不能删除，至少保留 1 个。';
+      elements.newBookkeeper.focus();
+    } else {
+      elements.settingsTitle.textContent = '分类管理';
+      elements.settingsHint.textContent =
+        '名称 1–12 个字符，最多 50 个分类，不能重名；有记录使用的分类不能删除。';
+      elements.newCategory.focus();
+    }
+  }
+
+  function handleAddBookkeeper(event) {
+    event.preventDefault();
+
+    var result = Core.addBookkeeper(state.bookkeepers, elements.newBookkeeper.value);
+    if (!result.ok) {
+      setBookkeeperAddError(BOOKKEEPER_ERRORS[result.error] || '记账人名称无效。');
+      elements.newBookkeeper.focus();
+      return;
+    }
+
+    state.bookkeepers = result.bookkeepers;
+    persistBookkeepers();
+    elements.newBookkeeper.value = '';
+    setBookkeeperAddError('');
+    renderBookkeeperSelect(elements.bookkeeper.value);
+    renderBookkeeperFilterOptions();
+    renderBookkeeperList();
+    elements.newBookkeeper.focus();
+    showToast('已添加记账人「' + result.name + '」', null);
+  }
+
+  function startBookkeeperRename(name) {
+    state.editingBookkeeper = name;
+    renderBookkeeperList();
+    var row = findBookkeeperRow(name);
+    var input = row ? row.querySelector('.rename-input') : null;
+    if (input) {
+      input.focus();
+      input.select();
+    }
+  }
+
+  function cancelBookkeeperRename() {
+    state.editingBookkeeper = null;
+    renderBookkeeperList();
+  }
+
+  function saveBookkeeperRename(name) {
+    var row = findBookkeeperRow(name);
+    var input = row ? row.querySelector('.rename-input') : null;
+    if (!input) {
+      return;
+    }
+
+    var result = Core.renameBookkeeper(state.bookkeepers, name, input.value);
+    if (!result.ok) {
+      showBookkeeperRowError(name, BOOKKEEPER_ERRORS[result.error] || '记账人名称无效。');
+      input.focus();
+      return;
+    }
+
+    // 待撤销的记录可能带着旧记账人名，改名后不再允许撤销，避免恢复出过期名字。
+    hideToast();
+    if (!result.renamed) {
+      state.editingBookkeeper = null;
+      renderBookkeeperList();
+      return;
+    }
+
+    var previous = result.previous;
+    var nextName = result.name;
+    var wasDefault = state.defaultBookkeeper === previous;
+    var formSelection = elements.bookkeeper.value === previous ? nextName : elements.bookkeeper.value;
+    var filterSelection = state.filterBookkeeper === previous ? nextName : state.filterBookkeeper;
+
+    state.bookkeepers = result.bookkeepers;
+    if (wasDefault) {
+      state.defaultBookkeeper = nextName;
+    }
+    state.entries = Core.renameBookkeeperInEntries(state.entries, previous, nextName);
+    state.editingBookkeeper = null;
+
+    persist();
+    persistBookkeepers();
+    renderBookkeeperSelect(formSelection);
+    renderBookkeeperFilterOptions(filterSelection);
+    renderBookkeeperList();
+    render();
+    showToast('已将「' + previous + '」改名为「' + nextName + '」', null);
+  }
+
+  function deleteBookkeeper(name) {
+    var result = Core.removeBookkeeper(state.bookkeepers, name, state.entries);
+    if (!result.ok) {
+      var message =
+        result.error === 'in-use'
+          ? '「' + name + '」还有 ' + result.usage + ' 笔记录，无法删除。'
+          : result.error === 'last'
+            ? '至少要保留一个记账人。'
+            : BOOKKEEPER_ERRORS[result.error] || '无法删除该记账人。';
+      showBookkeeperRowError(name, message);
+      return;
+    }
+
+    // 待撤销的记录可能带着已删除的记账人名，删除记账人后不再允许撤销。
+    hideToast();
+
+    var wasDefault = state.defaultBookkeeper === name;
+    var formSelection = elements.bookkeeper.value === name ? null : elements.bookkeeper.value;
+    var filterSelection = state.filterBookkeeper === name ? '' : state.filterBookkeeper;
+
+    state.bookkeepers = result.bookkeepers;
+    if (wasDefault) {
+      state.defaultBookkeeper = Core.resolveDefaultBookkeeper(state.bookkeepers, null);
+    }
+    state.editingBookkeeper = null;
+
+    persistBookkeepers();
+    renderBookkeeperSelect(formSelection);
+    renderBookkeeperFilterOptions(filterSelection);
+    renderBookkeeperList();
+    render();
+    showToast('已删除记账人「' + name + '」', null);
+  }
+
   function setFieldError(input, errorNode, message) {
     if (message) {
       input.setAttribute('aria-invalid', 'true');
@@ -378,6 +650,7 @@
   function clearFieldErrors() {
     setFieldError(elements.amount, elements.amountError, '');
     setFieldError(elements.category, elements.categoryFieldError, '');
+    setFieldError(elements.bookkeeper, elements.bookkeeperFieldError, '');
     setFieldError(elements.date, elements.dateError, '');
     setFieldError(elements.note, elements.noteError, '');
   }
@@ -433,6 +706,68 @@
     elements.filterCategory.value = state.filter;
   }
 
+  /**
+   * 重建表单记账人下拉。当前选中的记账人不存在时回退默认记账人。
+   * @param {string} [preferred] 期望选中的记账人名
+   * @returns {string} 实际选中的记账人名
+   */
+  function renderBookkeeperSelect(preferred) {
+    var wanted = typeof preferred === 'string' ? preferred : elements.bookkeeper.value;
+    var selected = state.bookkeepers.indexOf(wanted) >= 0 ? wanted : state.defaultBookkeeper;
+    if (state.bookkeepers.indexOf(selected) < 0) {
+      selected = state.bookkeepers[0];
+    }
+    var fragment = document.createDocumentFragment();
+    state.bookkeepers.forEach(function (name) {
+      var option = document.createElement('option');
+      option.value = name;
+      option.textContent = name;
+      fragment.appendChild(option);
+    });
+    elements.bookkeeper.textContent = '';
+    elements.bookkeeper.appendChild(fragment);
+    elements.bookkeeper.value = selected;
+    return selected;
+  }
+
+  /**
+   * 重建明细的记账人筛选下拉；有旧记录没有记账人时提供「未指定」。
+   * @param {string} [preferred]
+   * @returns {string} 当前筛选值，空字符串表示全部
+   */
+  function renderBookkeeperFilterOptions(preferred) {
+    var wanted = typeof preferred === 'string' ? preferred : state.filterBookkeeper;
+    var hasUnassigned = state.entries.some(function (entry) {
+      return !entry || !entry.bookkeeper;
+    });
+    var valid =
+      wanted === '' ||
+      state.bookkeepers.indexOf(wanted) >= 0 ||
+      (wanted === Core.BOOKKEEPER_FILTER_UNASSIGNED && hasUnassigned);
+    state.filterBookkeeper = valid ? wanted : '';
+
+    var fragment = document.createDocumentFragment();
+    var all = document.createElement('option');
+    all.value = '';
+    all.textContent = '全部记账人';
+    fragment.appendChild(all);
+    if (hasUnassigned) {
+      var unassigned = document.createElement('option');
+      unassigned.value = Core.BOOKKEEPER_FILTER_UNASSIGNED;
+      unassigned.textContent = UNASSIGNED_LABEL;
+      fragment.appendChild(unassigned);
+    }
+    state.bookkeepers.forEach(function (name) {
+      var option = document.createElement('option');
+      option.value = name;
+      option.textContent = name;
+      fragment.appendChild(option);
+    });
+    elements.filterBookkeeper.textContent = '';
+    elements.filterBookkeeper.appendChild(fragment);
+    elements.filterBookkeeper.value = state.filterBookkeeper;
+  }
+
   function renderList() {
     var fragment = document.createDocumentFragment();
     elements.list.textContent = '';
@@ -441,12 +776,16 @@
           return entry.category === state.filter;
         })
       : state.entries;
+    if (state.filterBookkeeper) {
+      visible = Core.filterEntriesByBookkeeper(visible, state.filterBookkeeper);
+    }
 
     visible.forEach(function (entry) {
       var item = el('li', 'entry');
       item.dataset.id = entry.id;
       item.dataset.category = entry.category;
       item.dataset.amount = String(entry.amount);
+      item.dataset.bookkeeper = entry.bookkeeper || '';
 
       var dot = el('span', 'cat-dot cat-' + categorySlug(entry.category));
 
@@ -457,6 +796,7 @@
 
       var meta = el('div', 'entry-meta');
       meta.appendChild(el('span', 'entry-date', entry.date));
+      meta.appendChild(el('span', 'entry-bookkeeper', entry.bookkeeper ? '记账人 ' + entry.bookkeeper : UNASSIGNED_LABEL));
       meta.appendChild(el('span', 'entry-note', entry.note || '无备注'));
 
       body.appendChild(line);
@@ -480,14 +820,25 @@
     });
 
     elements.list.appendChild(fragment);
-    elements.listEmpty.textContent = state.filter
-      ? '「' + state.filter + '」下还没有记录。'
-      : '还没有记录，先记一笔吧。';
+    var filterActive = !!(state.filter || state.filterBookkeeper);
+    if (state.filter && state.filterBookkeeper) {
+      elements.listEmpty.textContent = '当前筛选下还没有记录。';
+    } else if (state.filter) {
+      elements.listEmpty.textContent = '「' + state.filter + '」下还没有记录。';
+    } else if (state.filterBookkeeper) {
+      var bookkeeperFilterLabel =
+        state.filterBookkeeper === Core.BOOKKEEPER_FILTER_UNASSIGNED
+          ? UNASSIGNED_LABEL
+          : state.filterBookkeeper;
+      elements.listEmpty.textContent = '「' + bookkeeperFilterLabel + '」下还没有记录。';
+    } else {
+      elements.listEmpty.textContent = '还没有记录，先记一笔吧。';
+    }
     elements.listEmpty.hidden = visible.length > 0;
     elements.listCount.textContent =
       state.entries.length === 0
         ? ''
-        : state.filter
+        : filterActive
           ? visible.length + ' / ' + state.entries.length + ' 笔记录'
           : state.entries.length + ' 笔记录';
   }
@@ -527,6 +878,8 @@
 
   function render() {
     renderTotal();
+    // 明细里是否还有「未指定」会随记录增删变化，每次渲染都同步筛选选项。
+    renderBookkeeperFilterOptions();
     renderList();
     renderStats();
   }
@@ -572,10 +925,14 @@
       return;
     }
     var undo = state.pendingUndo;
-    // 分类可能在撤销窗口内被改名或删除，恢复前按当前分类列表归一化。
+    // 分类/记账人可能在撤销窗口内被改名或删除，恢复前按当前配置归一化。
     var restored = Core.normalizeEntryCategory(undo.entry, {
       categories: state.categories,
       defaultCategory: state.defaultCategory
+    });
+    restored = Core.normalizeEntryBookkeeper(restored, {
+      bookkeepers: state.bookkeepers,
+      defaultBookkeeper: state.defaultBookkeeper
     });
     state.entries = Core.insertEntryAt(state.entries, restored, undo.index);
     persist();
@@ -590,10 +947,16 @@
       {
         amount: elements.amount.value,
         category: elements.category.value,
+        bookkeeper: elements.bookkeeper.value,
         date: elements.date.value,
         note: elements.note.value
       },
-      { categories: state.categories, defaultCategory: state.defaultCategory }
+      {
+        categories: state.categories,
+        defaultCategory: state.defaultCategory,
+        bookkeepers: state.bookkeepers,
+        defaultBookkeeper: state.defaultBookkeeper
+      }
     );
 
     clearFieldErrors();
@@ -604,6 +967,9 @@
       }
       if (validation.errors.category) {
         setFieldError(elements.category, elements.categoryFieldError, '请选择有效的分类。');
+      }
+      if (validation.errors.bookkeeper) {
+        setFieldError(elements.bookkeeper, elements.bookkeeperFieldError, '请选择有效的记账人。');
       }
       if (validation.errors.date) {
         setFieldError(elements.date, elements.dateError, '请选择有效日期。');
@@ -629,6 +995,9 @@
       date: validation.value.date,
       note: validation.value.note
     };
+    if (validation.value.bookkeeper) {
+      entry.bookkeeper = validation.value.bookkeeper;
+    }
 
     state.entries.unshift(entry);
     persist();
@@ -641,11 +1010,12 @@
     showToast('已记一笔 ' + entry.category + ' ¥' + Core.formatCents(entry.amount), null);
   }
 
-  function refreshStorageWarning(loaded, loadedCategories) {
+  function refreshStorageWarning(loaded, loadedCategories, loadedBookkeepers) {
     if (
       !state.storage ||
       loaded.issue === 'unavailable' ||
-      loadedCategories.issue === 'unavailable'
+      loadedCategories.issue === 'unavailable' ||
+      loadedBookkeepers.issue === 'unavailable'
     ) {
       showBanner('当前浏览器无法使用本地存储，记录只在本次页面有效，刷新后会丢失。', 'error');
       return;
@@ -656,6 +1026,10 @@
     }
     if (loadedCategories.issue === 'corrupt' || loadedCategories.issue === 'invalid') {
       showBanner('分类设置无法读取，已恢复为默认分类。', 'error');
+      return;
+    }
+    if (loadedBookkeepers.issue === 'corrupt' || loadedBookkeepers.issue === 'invalid') {
+      showBanner('记账人设置无法读取，已恢复为默认记账人。', 'error');
       return;
     }
     if (loaded.issue === 'repaired') {
@@ -713,6 +1087,49 @@
     }
   }
 
+  function handleBookkeeperListClick(event) {
+    var button = event.target.closest ? event.target.closest('button[data-action]') : null;
+    if (!button) {
+      return;
+    }
+    var row = button.closest('.bookkeeper-row');
+    if (!row) {
+      return;
+    }
+    var name = row.dataset.bookkeeper;
+    switch (button.dataset.action) {
+      case 'rename':
+        startBookkeeperRename(name);
+        break;
+      case 'save':
+        saveBookkeeperRename(name);
+        break;
+      case 'cancel':
+        cancelBookkeeperRename();
+        break;
+      case 'delete':
+        deleteBookkeeper(name);
+        break;
+      default:
+        break;
+    }
+  }
+
+  function handleBookkeeperListKeydown(event) {
+    var target = event.target;
+    if (!target || !target.classList || !target.classList.contains('rename-input')) {
+      return;
+    }
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      saveBookkeeperRename(state.editingBookkeeper);
+    } else if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      cancelBookkeeperRename();
+    }
+  }
+
   function init() {
     elements.date.value = Core.todayString();
     state.storage = safeLocalStorage();
@@ -721,16 +1138,24 @@
     state.categories = loadedCategories.categories;
     state.defaultCategory = loadedCategories.defaultCategory;
 
+    var loadedBookkeepers = Core.loadBookkeepers(state.storage);
+    state.bookkeepers = loadedBookkeepers.bookkeepers;
+    state.defaultBookkeeper = loadedBookkeepers.defaultBookkeeper;
+
     var loaded = Core.loadEntries(state.storage, {
       today: elements.date.value,
       categories: state.categories,
-      defaultCategory: state.defaultCategory
+      defaultCategory: state.defaultCategory,
+      bookkeepers: state.bookkeepers,
+      defaultBookkeeper: state.defaultBookkeeper
     });
     state.entries = loaded.entries;
-    refreshStorageWarning(loaded, loadedCategories);
+    refreshStorageWarning(loaded, loadedCategories, loadedBookkeepers);
 
     renderCategorySelect();
     renderFilterOptions('');
+    renderBookkeeperSelect();
+    renderBookkeeperFilterOptions('');
 
     elements.form.addEventListener('submit', handleSubmit);
     elements.amount.addEventListener('input', function () {
@@ -752,12 +1177,24 @@
 
     elements.settingsOpen.addEventListener('click', openSettings);
     elements.settingsClose.addEventListener('click', closeSettings);
+    elements.tabCategories.addEventListener('click', function () {
+      switchSettingsTab('categories');
+    });
+    elements.tabBookkeepers.addEventListener('click', function () {
+      switchSettingsTab('bookkeepers');
+    });
     elements.categoryAddForm.addEventListener('submit', handleAddCategory);
     elements.newCategory.addEventListener('input', function () {
       setCategoryAddError('');
     });
     elements.categoryList.addEventListener('click', handleCategoryListClick);
     elements.categoryList.addEventListener('keydown', handleCategoryListKeydown);
+    elements.bookkeeperAddForm.addEventListener('submit', handleAddBookkeeper);
+    elements.newBookkeeper.addEventListener('input', function () {
+      setBookkeeperAddError('');
+    });
+    elements.bookkeeperList.addEventListener('click', handleBookkeeperListClick);
+    elements.bookkeeperList.addEventListener('keydown', handleBookkeeperListKeydown);
     elements.settingsBackdrop.addEventListener('click', function (event) {
       if (event.target === elements.settingsBackdrop) {
         closeSettings();
@@ -772,6 +1209,19 @@
     elements.filterCategory.addEventListener('change', function () {
       state.filter = state.categories.indexOf(elements.filterCategory.value) >= 0 ? elements.filterCategory.value : '';
       elements.filterCategory.value = state.filter;
+      renderList();
+    });
+    elements.filterBookkeeper.addEventListener('change', function () {
+      var value = elements.filterBookkeeper.value;
+      var valid =
+        value === '' ||
+        state.bookkeepers.indexOf(value) >= 0 ||
+        (value === Core.BOOKKEEPER_FILTER_UNASSIGNED &&
+          state.entries.some(function (entry) {
+            return !entry || !entry.bookkeeper;
+          }));
+      state.filterBookkeeper = valid ? value : '';
+      elements.filterBookkeeper.value = state.filterBookkeeper;
       renderList();
     });
 
