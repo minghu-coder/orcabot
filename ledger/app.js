@@ -25,6 +25,16 @@
     'too-large': '金额过大，单笔不能超过 9,999,999,999.99 元。'
   };
 
+  var CATEGORY_ERRORS = {
+    'empty': '分类名称不能为空。',
+    'invalid': '分类名称不能包含换行或控制字符。',
+    'too-long': '分类名称不能超过 ' + Core.MAX_CATEGORY_NAME_LENGTH + ' 个字符。',
+    'duplicate': '已存在同名分类。',
+    'missing': '分类不存在，可能已被删除。',
+    'in-use': '该分类还有记录，无法删除。',
+    'last': '至少要保留一个分类。'
+  };
+
   var UNDO_WINDOW_MS = 8000;
 
   var elements = {
@@ -47,12 +57,24 @@
     bannerClose: document.getElementById('banner-close'),
     toast: document.getElementById('toast'),
     toastMessage: document.getElementById('toast-message'),
-    toastUndo: document.getElementById('toast-undo')
+    toastUndo: document.getElementById('toast-undo'),
+    filterCategory: document.getElementById('filter-category'),
+    settingsOpen: document.getElementById('settings-open'),
+    settingsBackdrop: document.getElementById('settings-backdrop'),
+    settingsClose: document.getElementById('settings-close'),
+    categoryAddForm: document.getElementById('category-add-form'),
+    newCategory: document.getElementById('new-category'),
+    categoryError: document.getElementById('category-error'),
+    categoryList: document.getElementById('category-list')
   };
 
   var state = {
     storage: null,
     entries: [],
+    categories: Core.DEFAULT_CATEGORIES.slice(),
+    defaultCategory: Core.DEFAULT_CATEGORY,
+    filter: '',
+    editingCategory: null,
     pendingUndo: null,
     toastTimer: null
   };
@@ -104,6 +126,234 @@
     return ok;
   }
 
+  function persistCategories() {
+    if (!state.storage) {
+      return false;
+    }
+    var ok = Core.saveCategories(state.storage, state.categories, state.defaultCategory);
+    if (!ok) {
+      showBanner('无法保存分类设置（可能空间已满或被浏览器限制），分类改动可能在刷新后丢失。', 'error');
+    }
+    return ok;
+  }
+
+  function categoryButton(action, text, className) {
+    var button = el('button', className, text);
+    button.type = 'button';
+    button.dataset.action = action;
+    return button;
+  }
+
+  function categoryUsageCounts() {
+    var counts = Object.create(null);
+    state.entries.forEach(function (entry) {
+      counts[entry.category] = (counts[entry.category] || 0) + 1;
+    });
+    return counts;
+  }
+
+  function findCategoryRow(name) {
+    var rows = elements.categoryList.querySelectorAll('.category-row');
+    for (var i = 0; i < rows.length; i++) {
+      if (rows[i].dataset.category === name) {
+        return rows[i];
+      }
+    }
+    return null;
+  }
+
+  function showCategoryRowError(name, message) {
+    var row = findCategoryRow(name);
+    if (!row) {
+      return;
+    }
+    var error = row.querySelector('.category-row-error');
+    error.textContent = message;
+    error.hidden = false;
+  }
+
+  function setCategoryAddError(message) {
+    if (message) {
+      elements.newCategory.setAttribute('aria-invalid', 'true');
+      elements.categoryError.textContent = message;
+      elements.categoryError.hidden = false;
+    } else {
+      elements.newCategory.removeAttribute('aria-invalid');
+      elements.categoryError.textContent = '';
+      elements.categoryError.hidden = true;
+    }
+  }
+
+  function renderCategoryList() {
+    var counts = categoryUsageCounts();
+    elements.categoryList.textContent = '';
+
+    state.categories.forEach(function (name) {
+      var row = el('li', 'category-row');
+      row.dataset.category = name;
+
+      var main = el('div', 'category-row-main');
+      main.appendChild(el('span', 'cat-dot cat-' + categorySlug(name)));
+
+      if (state.editingCategory === name) {
+        var input = document.createElement('input');
+        input.type = 'text';
+        input.className = 'rename-input';
+        input.value = name;
+        input.setAttribute('aria-label', '分类「' + name + '」的新名称');
+        main.appendChild(input);
+      } else {
+        main.appendChild(el('span', 'category-name', name));
+      }
+
+      if (name === state.defaultCategory) {
+        main.appendChild(el('span', 'category-badge', '默认'));
+      }
+      main.appendChild(el('span', 'category-usage', (counts[name] || 0) + ' 笔记录'));
+
+      var actions = el('div', 'category-row-actions');
+      if (state.editingCategory === name) {
+        actions.appendChild(categoryButton('save', '保存', 'category-save'));
+        actions.appendChild(categoryButton('cancel', '取消', 'category-cancel'));
+      } else {
+        actions.appendChild(categoryButton('rename', '改名', 'category-rename'));
+        actions.appendChild(categoryButton('delete', '删除', 'category-delete'));
+      }
+
+      var error = el('p', 'field-error category-row-error');
+      error.hidden = true;
+
+      row.appendChild(main);
+      row.appendChild(actions);
+      row.appendChild(error);
+      elements.categoryList.appendChild(row);
+    });
+  }
+
+  function openSettings() {
+    state.editingCategory = null;
+    setCategoryAddError('');
+    renderCategoryList();
+    elements.settingsBackdrop.hidden = false;
+    elements.newCategory.focus();
+  }
+
+  function closeSettings() {
+    if (elements.settingsBackdrop.hidden) {
+      return;
+    }
+    elements.settingsBackdrop.hidden = true;
+    state.editingCategory = null;
+    elements.settingsOpen.focus();
+  }
+
+  function handleAddCategory(event) {
+    event.preventDefault();
+
+    var result = Core.addCategory(state.categories, elements.newCategory.value);
+    if (!result.ok) {
+      setCategoryAddError(CATEGORY_ERRORS[result.error] || '分类名称无效。');
+      elements.newCategory.focus();
+      return;
+    }
+
+    state.categories = result.categories;
+    persistCategories();
+    elements.newCategory.value = '';
+    setCategoryAddError('');
+    renderCategorySelect();
+    renderFilterOptions();
+    renderCategoryList();
+    elements.newCategory.focus();
+    showToast('已添加分类「' + result.name + '」', null);
+  }
+
+  function startRename(name) {
+    state.editingCategory = name;
+    renderCategoryList();
+    var row = findCategoryRow(name);
+    var input = row ? row.querySelector('.rename-input') : null;
+    if (input) {
+      input.focus();
+      input.select();
+    }
+  }
+
+  function cancelRename() {
+    state.editingCategory = null;
+    renderCategoryList();
+  }
+
+  function saveRename(name) {
+    var row = findCategoryRow(name);
+    var input = row ? row.querySelector('.rename-input') : null;
+    if (!input) {
+      return;
+    }
+
+    var result = Core.renameCategory(state.categories, name, input.value);
+    if (!result.ok) {
+      showCategoryRowError(name, CATEGORY_ERRORS[result.error] || '分类名称无效。');
+      input.focus();
+      return;
+    }
+    if (!result.renamed) {
+      state.editingCategory = null;
+      renderCategoryList();
+      return;
+    }
+
+    var previous = result.previous;
+    var nextName = result.name;
+    var wasDefault = state.defaultCategory === previous;
+    var formSelection = elements.category.value === previous ? nextName : elements.category.value;
+    var filterSelection = state.filter === previous ? nextName : state.filter;
+
+    state.categories = result.categories;
+    if (wasDefault) {
+      state.defaultCategory = nextName;
+    }
+    state.entries = Core.renameCategoryInEntries(state.entries, previous, nextName);
+    state.editingCategory = null;
+
+    persist();
+    persistCategories();
+    renderCategorySelect(formSelection);
+    renderFilterOptions(filterSelection);
+    renderCategoryList();
+    render();
+    showToast('已将「' + previous + '」改名为「' + nextName + '」', null);
+  }
+
+  function deleteCategory(name) {
+    var result = Core.removeCategory(state.categories, name, state.entries);
+    if (!result.ok) {
+      var message =
+        result.error === 'in-use'
+          ? '「' + name + '」还有 ' + result.usage + ' 笔记录，无法删除。'
+          : CATEGORY_ERRORS[result.error] || '无法删除该分类。';
+      showCategoryRowError(name, message);
+      return;
+    }
+
+    var wasDefault = state.defaultCategory === name;
+    var formSelection = elements.category.value === name ? null : elements.category.value;
+    var filterSelection = state.filter === name ? '' : state.filter;
+
+    state.categories = result.categories;
+    if (wasDefault) {
+      state.defaultCategory = Core.resolveDefaultCategory(state.categories, null);
+    }
+    state.editingCategory = null;
+
+    persistCategories();
+    renderCategorySelect(formSelection);
+    renderFilterOptions(filterSelection);
+    renderCategoryList();
+    render();
+    showToast('已删除分类「' + name + '」', null);
+  }
+
   function setFieldError(input, errorNode, message) {
     if (message) {
       input.setAttribute('aria-invalid', 'true');
@@ -127,11 +377,61 @@
     elements.totalCount.textContent = state.entries.length + ' 笔';
   }
 
+  /**
+   * 重建表单分类下拉。当前选中的分类不存在时回退到默认分类。
+   * @param {string} [preferred] 期望选中的分类名
+   * @returns {string} 实际选中的分类名
+   */
+  function renderCategorySelect(preferred) {
+    var wanted = typeof preferred === 'string' ? preferred : elements.category.value;
+    var selected = state.categories.indexOf(wanted) >= 0 ? wanted : state.defaultCategory;
+    var fragment = document.createDocumentFragment();
+    state.categories.forEach(function (name) {
+      var option = document.createElement('option');
+      option.value = name;
+      option.textContent = name;
+      fragment.appendChild(option);
+    });
+    elements.category.textContent = '';
+    elements.category.appendChild(fragment);
+    elements.category.value = selected;
+    return selected;
+  }
+
+  /**
+   * 重建明细筛选下拉；被删除的分类从筛选中消失并回到「全部类别」。
+   * @param {string} [preferred]
+   * @returns {string} 当前筛选值，空字符串表示全部
+   */
+  function renderFilterOptions(preferred) {
+    var wanted = typeof preferred === 'string' ? preferred : state.filter;
+    state.filter = state.categories.indexOf(wanted) >= 0 ? wanted : '';
+    var fragment = document.createDocumentFragment();
+    var all = document.createElement('option');
+    all.value = '';
+    all.textContent = '全部类别';
+    fragment.appendChild(all);
+    state.categories.forEach(function (name) {
+      var option = document.createElement('option');
+      option.value = name;
+      option.textContent = name;
+      fragment.appendChild(option);
+    });
+    elements.filterCategory.textContent = '';
+    elements.filterCategory.appendChild(fragment);
+    elements.filterCategory.value = state.filter;
+  }
+
   function renderList() {
     var fragment = document.createDocumentFragment();
     elements.list.textContent = '';
+    var visible = state.filter
+      ? state.entries.filter(function (entry) {
+          return entry.category === state.filter;
+        })
+      : state.entries;
 
-    state.entries.forEach(function (entry) {
+    visible.forEach(function (entry) {
       var item = el('li', 'entry');
       item.dataset.id = entry.id;
       item.dataset.category = entry.category;
@@ -169,12 +469,20 @@
     });
 
     elements.list.appendChild(fragment);
-    elements.listEmpty.hidden = state.entries.length > 0;
-    elements.listCount.textContent = state.entries.length > 0 ? state.entries.length + ' 笔记录' : '';
+    elements.listEmpty.textContent = state.filter
+      ? '「' + state.filter + '」下还没有记录。'
+      : '还没有记录，先记一笔吧。';
+    elements.listEmpty.hidden = visible.length > 0;
+    elements.listCount.textContent =
+      state.entries.length === 0
+        ? ''
+        : state.filter
+          ? visible.length + ' / ' + state.entries.length + ' 笔记录'
+          : state.entries.length + ' 笔记录';
   }
 
   function renderStats() {
-    var summary = Core.summarizeByCategory(state.entries);
+    var summary = Core.summarizeByCategory(state.entries, state.categories);
     elements.stats.textContent = '';
     elements.statsEmpty.hidden = summary.rows.length > 0;
 
@@ -262,12 +570,15 @@
   function handleSubmit(event) {
     event.preventDefault();
 
-    var validation = Core.validateDraft({
-      amount: elements.amount.value,
-      category: elements.category.value,
-      date: elements.date.value,
-      note: elements.note.value
-    });
+    var validation = Core.validateDraft(
+      {
+        amount: elements.amount.value,
+        category: elements.category.value,
+        date: elements.date.value,
+        note: elements.note.value
+      },
+      { categories: state.categories, defaultCategory: state.defaultCategory }
+    );
 
     clearFieldErrors();
 
@@ -304,13 +615,21 @@
     showToast('已记一笔 ' + entry.category + ' ¥' + Core.formatCents(entry.amount), null);
   }
 
-  function refreshStorageWarning(loaded) {
-    if (!state.storage || loaded.issue === 'unavailable') {
+  function refreshStorageWarning(loaded, loadedCategories) {
+    if (
+      !state.storage ||
+      loaded.issue === 'unavailable' ||
+      loadedCategories.issue === 'unavailable'
+    ) {
       showBanner('当前浏览器无法使用本地存储，记录只在本次页面有效，刷新后会丢失。', 'error');
       return;
     }
     if (loaded.issue === 'corrupt') {
       showBanner('本地数据格式异常，已忽略损坏内容，从空账本开始。', 'error');
+      return;
+    }
+    if (loadedCategories.issue === 'corrupt' || loadedCategories.issue === 'invalid') {
+      showBanner('分类设置无法读取，已恢复为默认分类。', 'error');
       return;
     }
     if (loaded.issue === 'repaired') {
@@ -325,13 +644,67 @@
     }
   }
 
+  function handleCategoryListClick(event) {
+    var button = event.target.closest ? event.target.closest('button[data-action]') : null;
+    if (!button) {
+      return;
+    }
+    var row = button.closest('.category-row');
+    if (!row) {
+      return;
+    }
+    var name = row.dataset.category;
+    switch (button.dataset.action) {
+      case 'rename':
+        startRename(name);
+        break;
+      case 'save':
+        saveRename(name);
+        break;
+      case 'cancel':
+        cancelRename();
+        break;
+      case 'delete':
+        deleteCategory(name);
+        break;
+      default:
+        break;
+    }
+  }
+
+  function handleCategoryListKeydown(event) {
+    var target = event.target;
+    if (!target || !target.classList || !target.classList.contains('rename-input')) {
+      return;
+    }
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      saveRename(state.editingCategory);
+    } else if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      cancelRename();
+    }
+  }
+
   function init() {
     elements.date.value = Core.todayString();
     state.storage = safeLocalStorage();
 
-    var loaded = Core.loadEntries(state.storage, { today: elements.date.value });
+    var loadedCategories = Core.loadCategories(state.storage);
+    state.categories = loadedCategories.categories;
+    state.defaultCategory = loadedCategories.defaultCategory;
+
+    var loaded = Core.loadEntries(state.storage, {
+      today: elements.date.value,
+      categories: state.categories,
+      defaultCategory: state.defaultCategory
+    });
     state.entries = loaded.entries;
-    refreshStorageWarning(loaded);
+    refreshStorageWarning(loaded, loadedCategories);
+
+    renderCategorySelect();
+    renderFilterOptions('');
 
     elements.form.addEventListener('submit', handleSubmit);
     elements.amount.addEventListener('input', function () {
@@ -343,6 +716,31 @@
     elements.toastUndo.addEventListener('click', undoDelete);
     elements.bannerClose.addEventListener('click', function () {
       elements.banner.hidden = true;
+    });
+
+    elements.settingsOpen.addEventListener('click', openSettings);
+    elements.settingsClose.addEventListener('click', closeSettings);
+    elements.categoryAddForm.addEventListener('submit', handleAddCategory);
+    elements.newCategory.addEventListener('input', function () {
+      setCategoryAddError('');
+    });
+    elements.categoryList.addEventListener('click', handleCategoryListClick);
+    elements.categoryList.addEventListener('keydown', handleCategoryListKeydown);
+    elements.settingsBackdrop.addEventListener('click', function (event) {
+      if (event.target === elements.settingsBackdrop) {
+        closeSettings();
+      }
+    });
+    document.addEventListener('keydown', function (event) {
+      if (event.key === 'Escape' && !elements.settingsBackdrop.hidden) {
+        closeSettings();
+      }
+    });
+
+    elements.filterCategory.addEventListener('change', function () {
+      state.filter = state.categories.indexOf(elements.filterCategory.value) >= 0 ? elements.filterCategory.value : '';
+      elements.filterCategory.value = state.filter;
+      renderList();
     });
 
     render();

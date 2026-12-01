@@ -17,8 +17,17 @@
   var STORAGE_KEY = 'orcabot.ledger.entries.v1';
   var STORAGE_VERSION = 1;
 
-  var CATEGORIES = Object.freeze(['餐饮', '交通', '购物', '住房', '娱乐', '其他']);
+  var CATEGORY_STORAGE_KEY = 'orcabot.ledger.categories.v1';
+  var CATEGORY_STORAGE_VERSION = 1;
+
+  var DEFAULT_CATEGORIES = Object.freeze(['餐饮', '交通', '购物', '住房', '娱乐', '其他']);
+  // 保留旧导出名，默认分类列表作为参数化函数的缺省值。
+  var CATEGORIES = DEFAULT_CATEGORIES;
   var DEFAULT_CATEGORY = '其他';
+
+  // 分类名长度按 Unicode 码点计算（1–12 个字符）。
+  var MAX_CATEGORY_NAME_LENGTH = 12;
+  var MAX_CATEGORY_COUNT = 50;
 
   // 单笔金额上限：9,999,999,999.99 元。防止异常输入撑爆安全整数。
   var MAX_AMOUNT_CENTS = 999999999999;
@@ -82,6 +91,399 @@
     return value !== null && typeof value === 'object' && !Array.isArray(value);
   }
 
+  /**
+   * 规范化分类名：全角空格转半角，连续空白折叠为一个空格，并去掉首尾空格。
+   * @param {*} raw
+   * @returns {string}
+   */
+  function normalizeCategoryName(raw) {
+    if (typeof raw !== 'string') {
+      return '';
+    }
+    return raw.replace(/　/g, ' ').replace(/\s+/g, ' ').trim();
+  }
+
+  /**
+   * 去重用的键：忽略所有空白差异（含全角/半角空格）。
+   * @param {*} raw
+   * @returns {string}
+   */
+  function categoryKey(raw) {
+    return normalizeCategoryName(raw).replace(/\s+/g, '');
+  }
+
+  /**
+   * 在分类列表中查找名称，忽略首尾与全角/半角空格差异。
+   * @param {Array} categories
+   * @param {*} name
+   * @returns {number} 索引，未找到返回 -1
+   */
+  function findCategory(categories, name) {
+    if (!Array.isArray(categories)) {
+      return -1;
+    }
+    var key = categoryKey(name);
+    if (key === '') {
+      return -1;
+    }
+    for (var i = 0; i < categories.length; i++) {
+      if (categoryKey(categories[i]) === key) {
+        return i;
+      }
+    }
+    return -1;
+  }
+
+  /**
+   * 选出用于兜底的默认分类：优先使用指定名称，其次是「其他」，最后取第一个。
+   * @param {Array} categories
+   * @param {*} preferred
+   * @returns {string}
+   */
+  function resolveDefaultCategory(categories, preferred) {
+    var list = Array.isArray(categories) ? categories : [];
+    var index = findCategory(list, preferred);
+    if (index >= 0) {
+      return list[index];
+    }
+    index = findCategory(list, DEFAULT_CATEGORY);
+    if (index >= 0) {
+      return list[index];
+    }
+    return list.length > 0 ? list[0] : DEFAULT_CATEGORY;
+  }
+
+  /**
+   * 把「分类列表」参数统一解析为 {categories, defaultCategory}。
+   * 兼容传入数组（旧写法）或 {categories, defaultCategory} 对象；为空时回退默认分类。
+   * @param {Array|{categories?: Array, defaultCategory?: string}} [options]
+   * @returns {{categories: Array<string>, defaultCategory: string}}
+   */
+  function resolveCategoryOptions(options) {
+    var opts = options && !Array.isArray(options) ? options : {};
+    var rawList = Array.isArray(options) ? options : opts.categories;
+    var categories = [];
+    if (Array.isArray(rawList)) {
+      for (var i = 0; i < rawList.length && categories.length < MAX_CATEGORY_COUNT; i++) {
+        var name = normalizeCategoryName(rawList[i]);
+        if (name !== '' && findCategory(categories, name) < 0) {
+          categories.push(name);
+        }
+      }
+    }
+    if (categories.length === 0) {
+      categories = DEFAULT_CATEGORIES.slice();
+    }
+    return {
+      categories: categories,
+      defaultCategory: resolveDefaultCategory(categories, opts.defaultCategory)
+    };
+  }
+
+  /**
+   * 校验分类名：必填、1–12 个字符、无控制字符、忽略空白差异不重名。
+   * @param {*} raw
+   * @param {{existing?: Array, ignore?: string}} [options]
+   *        existing 为已存在的分类；ignore 为改名时要排除的旧名称。
+   * @returns {{ok: boolean, error: null|'empty'|'too-long'|'invalid'|'duplicate',
+   *            name: string, key: string}}
+   */
+  function validateCategoryName(raw, options) {
+    var opts = options || {};
+    var name = normalizeCategoryName(raw);
+    var result = { ok: false, error: null, name: name, key: categoryKey(name) };
+
+    if (name === '') {
+      result.error = 'empty';
+      return result;
+    }
+    if (/[\u0000-\u001f\u007f]/.test(name)) {
+      result.error = 'invalid';
+      return result;
+    }
+    if (Array.from(name).length > MAX_CATEGORY_NAME_LENGTH) {
+      result.error = 'too-long';
+      return result;
+    }
+
+    var existing = Array.isArray(opts.existing) ? opts.existing : [];
+    var ignoreKey = typeof opts.ignore === 'string' ? categoryKey(opts.ignore) : '';
+    for (var i = 0; i < existing.length; i++) {
+      var otherKey = categoryKey(existing[i]);
+      if (otherKey === '' || (ignoreKey !== '' && otherKey === ignoreKey)) {
+        continue;
+      }
+      if (otherKey === result.key) {
+        result.error = 'duplicate';
+        return result;
+      }
+    }
+
+    result.ok = true;
+    return result;
+  }
+
+  /**
+   * 新增一个分类（纯函数，不修改入参）。
+   * @param {Array} categories
+   * @param {*} rawName
+   * @returns {{ok: boolean, error: string|null, name: string, categories: Array}}
+   */
+  function addCategory(categories, rawName) {
+    var list = Array.isArray(categories) ? categories.slice() : [];
+    var check = validateCategoryName(rawName, { existing: list });
+    if (!check.ok) {
+      return { ok: false, error: check.error, name: check.name, categories: list };
+    }
+    list.push(check.name);
+    return { ok: true, error: null, name: check.name, categories: list };
+  }
+
+  /**
+   * 重命名分类（纯函数，不修改入参）。
+   * @param {Array} categories
+   * @param {string} oldName
+   * @param {*} rawName
+   * @returns {{ok: boolean, error: string|null, name: string, previous: string,
+   *            renamed: boolean, categories: Array}}
+   */
+  function renameCategory(categories, oldName, rawName) {
+    var list = Array.isArray(categories) ? categories.slice() : [];
+    var index = findCategory(list, oldName);
+    if (index < 0) {
+      return { ok: false, error: 'missing', name: '', previous: '', renamed: false, categories: list };
+    }
+    var previous = list[index];
+    var check = validateCategoryName(rawName, { existing: list, ignore: previous });
+    if (!check.ok) {
+      return {
+        ok: false,
+        error: check.error,
+        name: check.name,
+        previous: previous,
+        renamed: false,
+        categories: list
+      };
+    }
+    var renamed = check.name !== previous;
+    if (renamed) {
+      list[index] = check.name;
+    }
+    return {
+      ok: true,
+      error: null,
+      name: check.name,
+      previous: previous,
+      renamed: renamed,
+      categories: list
+    };
+  }
+
+  /**
+   * 统计使用某分类的记录数（忽略空白差异）。
+   * @param {Array} entries
+   * @param {*} category
+   * @returns {number}
+   */
+  function countEntriesUsingCategory(entries, category) {
+    var key = categoryKey(category);
+    if (key === '' || !Array.isArray(entries)) {
+      return 0;
+    }
+    var count = 0;
+    for (var i = 0; i < entries.length; i++) {
+      var entry = entries[i];
+      if (entry && categoryKey(entry.category) === key) {
+        count += 1;
+      }
+    }
+    return count;
+  }
+
+  /**
+   * 删除分类（纯函数，不修改入参）。有记录使用或只剩一个分类时拒绝。
+   * @param {Array} categories
+   * @param {string} name
+   * @param {Array} entries
+   * @returns {{ok: boolean, error: string|null, name: string, usage: number, categories: Array}}
+   */
+  function removeCategory(categories, name, entries) {
+    var list = Array.isArray(categories) ? categories.slice() : [];
+    var index = findCategory(list, name);
+    if (index < 0) {
+      return { ok: false, error: 'missing', name: '', usage: 0, categories: list };
+    }
+    var current = list[index];
+    var usage = countEntriesUsingCategory(entries, current);
+    if (usage > 0) {
+      return { ok: false, error: 'in-use', name: current, usage: usage, categories: list };
+    }
+    if (list.length <= 1) {
+      return { ok: false, error: 'last', name: current, usage: 0, categories: list };
+    }
+    list.splice(index, 1);
+    return { ok: true, error: null, name: current, usage: 0, categories: list };
+  }
+
+  /**
+   * 把记录中的旧分类名改成新分类名，返回新数组（不修改入参）。
+   * @param {Array} entries
+   * @param {string} from
+   * @param {string} to
+   * @returns {Array}
+   */
+  function renameCategoryInEntries(entries, from, to) {
+    var list = Array.isArray(entries) ? entries.slice() : [];
+    var fromKey = categoryKey(from);
+    var toName = normalizeCategoryName(to);
+    if (fromKey === '' || toName === '') {
+      return list;
+    }
+    for (var i = 0; i < list.length; i++) {
+      var entry = list[i];
+      if (!entry || categoryKey(entry.category) !== fromKey) {
+        continue;
+      }
+      var copy = {};
+      var keys = Object.keys(entry);
+      for (var j = 0; j < keys.length; j++) {
+        copy[keys[j]] = entry[keys[j]];
+      }
+      copy.category = toName;
+      list[i] = copy;
+    }
+    return list;
+  }
+
+  /**
+   * 清洗任意来源的分类配置。任何结构问题都回退默认分类，绝不抛错。
+   * @param {*} raw
+   * @returns {{categories: Array<string>, defaultCategory: string, issue: null|'invalid'}}
+   */
+  function sanitizeCategories(raw) {
+    function fallback() {
+      return {
+        categories: DEFAULT_CATEGORIES.slice(),
+        defaultCategory: DEFAULT_CATEGORY,
+        issue: 'invalid'
+      };
+    }
+
+    if (!isPlainObject(raw) || raw.version !== CATEGORY_STORAGE_VERSION) {
+      return fallback();
+    }
+    if (!Array.isArray(raw.categories)) {
+      return fallback();
+    }
+    if (raw.categories.length === 0 || raw.categories.length > MAX_CATEGORY_COUNT) {
+      return fallback();
+    }
+
+    var categories = [];
+    for (var i = 0; i < raw.categories.length; i++) {
+      if (typeof raw.categories[i] !== 'string') {
+        return fallback();
+      }
+      var check = validateCategoryName(raw.categories[i], { existing: categories });
+      if (!check.ok) {
+        return fallback();
+      }
+      categories.push(check.name);
+    }
+
+    var index = findCategory(categories, raw.default);
+    if (index < 0) {
+      return fallback();
+    }
+    return { categories: categories, defaultCategory: categories[index], issue: null };
+  }
+
+  /**
+   * 从 localStorage 读取分类配置，任何异常都降级为默认分类。
+   * @param {{getItem: function}} storage
+   * @returns {{categories: Array<string>, defaultCategory: string,
+   *            issue: null|'corrupt'|'invalid'|'unavailable'}}
+   */
+  function loadCategories(storage) {
+    var unavailable = {
+      categories: DEFAULT_CATEGORIES.slice(),
+      defaultCategory: DEFAULT_CATEGORY,
+      issue: 'unavailable'
+    };
+    if (!storage || typeof storage.getItem !== 'function') {
+      return unavailable;
+    }
+
+    var text;
+    try {
+      text = storage.getItem(CATEGORY_STORAGE_KEY);
+    } catch (error) {
+      return unavailable;
+    }
+
+    if (text === null || text === undefined || text === '') {
+      return {
+        categories: DEFAULT_CATEGORIES.slice(),
+        defaultCategory: DEFAULT_CATEGORY,
+        issue: null
+      };
+    }
+
+    var parsed;
+    try {
+      parsed = JSON.parse(text);
+    } catch (error) {
+      return {
+        categories: DEFAULT_CATEGORIES.slice(),
+        defaultCategory: DEFAULT_CATEGORY,
+        issue: 'corrupt'
+      };
+    }
+
+    return sanitizeCategories(parsed);
+  }
+
+  /**
+   * 写入分类配置；存储不可用、配额不足或数据非法时返回 false，不抛错。
+   * @param {{setItem: function}} storage
+   * @param {Array} categories
+   * @param {string} defaultCategory
+   * @returns {boolean}
+   */
+  function saveCategories(storage, categories, defaultCategory) {
+    if (!storage || typeof storage.setItem !== 'function') {
+      return false;
+    }
+    if (!Array.isArray(categories) || categories.length === 0 || categories.length > MAX_CATEGORY_COUNT) {
+      return false;
+    }
+
+    var cleaned = [];
+    for (var i = 0; i < categories.length; i++) {
+      var check = validateCategoryName(categories[i], { existing: cleaned });
+      if (!check.ok) {
+        return false;
+      }
+      cleaned.push(check.name);
+    }
+
+    var index = findCategory(cleaned, defaultCategory);
+    var fallbackDefault = index >= 0 ? cleaned[index] : resolveDefaultCategory(cleaned, DEFAULT_CATEGORY);
+    try {
+      storage.setItem(
+        CATEGORY_STORAGE_KEY,
+        JSON.stringify({
+          version: CATEGORY_STORAGE_VERSION,
+          categories: cleaned,
+          default: fallbackDefault
+        })
+      );
+      return true;
+    } catch (error) {
+      return false;
+    }
+  }
+
   function pad2(value) {
     return String(value).padStart(2, '0');
   }
@@ -122,13 +524,17 @@
   /**
    * 清洗任意来源的本地数据：缺字段补默认值，坏记录丢弃，绝不抛错。
    * @param {*} raw 数组，或 {version, entries:[...]} 对象
-   * @param {{today?: string, makeId?: function}} [options]
+   * @param {{today?: string, makeId?: function, categories?: Array,
+   *          defaultCategory?: string}} [options]
    * @returns {{entries: Array, dropped: number, repaired: number, recognized: boolean}}
    */
   function sanitizeEntries(raw, options) {
     var opts = options || {};
     var today = isValidDateString(opts.today) ? opts.today : todayString();
     var makeId = typeof opts.makeId === 'function' ? opts.makeId : createId;
+    var categoryOptions = resolveCategoryOptions(opts);
+    var categories = categoryOptions.categories;
+    var defaultCategory = categoryOptions.defaultCategory;
 
     var list = null;
     if (Array.isArray(raw)) {
@@ -176,9 +582,12 @@
       seenIds[id] = true;
 
       var category = item.category;
-      if (CATEGORIES.indexOf(category) < 0) {
-        category = DEFAULT_CATEGORY;
+      var categoryIndex = findCategory(categories, category);
+      if (categoryIndex < 0) {
+        category = defaultCategory;
         repaired = true;
+      } else {
+        category = categories[categoryIndex];
       }
 
       var date = item.date;
@@ -287,12 +696,16 @@
   /**
    * 校验表单草稿。
    * @param {{amount?: *, category?: string, date?: string, note?: string}} draft
+   * @param {Array|{categories?: Array, defaultCategory?: string}} [options]
+   *        分类列表；缺省时使用默认分类。
    * @returns {{ok: boolean, errors: Object, value: null|{amount:number,
    *            category:string, date:string, note:string}}}
    */
-  function validateDraft(draft) {
+  function validateDraft(draft, options) {
     var data = draft || {};
     var errors = {};
+    var categoryOptions = resolveCategoryOptions(options);
+    var categories = categoryOptions.categories;
 
     var parsed = parseAmountToCents(data.amount);
     if (!parsed.ok) {
@@ -301,9 +714,14 @@
 
     var category = data.category;
     if (category === undefined || category === null || category === '') {
-      category = DEFAULT_CATEGORY;
-    } else if (CATEGORIES.indexOf(category) < 0) {
-      errors.category = 'invalid';
+      category = categoryOptions.defaultCategory;
+    } else {
+      var categoryIndex = findCategory(categories, category);
+      if (categoryIndex < 0) {
+        errors.category = 'invalid';
+      } else {
+        category = categories[categoryIndex];
+      }
     }
 
     var date = '';
@@ -351,28 +769,30 @@
   /**
    * 按类别汇总支出。
    * @param {Array} entries
+   * @param {Array|{categories?: Array, defaultCategory?: string}} [options]
+   *        分类列表；缺省时使用默认分类。
    * @returns {{total: number, rows: Array<{category:string, amount:number,
    *            count:number, share:number}>}} rows 只含金额大于 0 的类别
    */
-  function summarizeByCategory(entries) {
+  function summarizeByCategory(entries, options) {
+    var categories = resolveCategoryOptions(options).categories;
     var sums = Object.create(null);
-    for (var i = 0; i < CATEGORIES.length; i++) {
-      sums[CATEGORIES[i]] = { category: CATEGORIES[i], amount: 0, count: 0 };
+    for (var i = 0; i < categories.length; i++) {
+      sums[categories[i]] = { category: categories[i], amount: 0, count: 0 };
     }
 
     var total = 0;
     if (Array.isArray(entries)) {
       for (var j = 0; j < entries.length; j++) {
         var entry = entries[j];
-        if (
-          !entry ||
-          CATEGORIES.indexOf(entry.category) < 0 ||
-          !Number.isSafeInteger(entry.amount) ||
-          entry.amount <= 0
-        ) {
+        if (!entry || !Number.isSafeInteger(entry.amount) || entry.amount <= 0) {
           continue;
         }
-        var row = sums[entry.category];
+        var categoryIndex = findCategory(categories, entry.category);
+        if (categoryIndex < 0) {
+          continue;
+        }
+        var row = sums[categories[categoryIndex]];
         row.amount += entry.amount;
         row.count += 1;
         total += entry.amount;
@@ -380,15 +800,15 @@
     }
 
     var rows = [];
-    for (var k = 0; k < CATEGORIES.length; k++) {
-      var current = sums[CATEGORIES[k]];
+    for (var k = 0; k < categories.length; k++) {
+      var current = sums[categories[k]];
       if (current.amount > 0) {
         current.share = total > 0 ? current.amount / total : 0;
         rows.push(current);
       }
     }
     rows.sort(function (a, b) {
-      return b.amount - a.amount || CATEGORIES.indexOf(a.category) - CATEGORIES.indexOf(b.category);
+      return b.amount - a.amount || categories.indexOf(a.category) - categories.indexOf(b.category);
     });
 
     return { total: total, rows: rows };
@@ -431,10 +851,29 @@
   return Object.freeze({
     STORAGE_KEY: STORAGE_KEY,
     STORAGE_VERSION: STORAGE_VERSION,
+    CATEGORY_STORAGE_KEY: CATEGORY_STORAGE_KEY,
+    CATEGORY_STORAGE_VERSION: CATEGORY_STORAGE_VERSION,
     CATEGORIES: CATEGORIES,
+    DEFAULT_CATEGORIES: DEFAULT_CATEGORIES,
     DEFAULT_CATEGORY: DEFAULT_CATEGORY,
+    MAX_CATEGORY_NAME_LENGTH: MAX_CATEGORY_NAME_LENGTH,
+    MAX_CATEGORY_COUNT: MAX_CATEGORY_COUNT,
     MAX_AMOUNT_CENTS: MAX_AMOUNT_CENTS,
     MAX_NOTE_LENGTH: MAX_NOTE_LENGTH,
+    normalizeCategoryName: normalizeCategoryName,
+    categoryKey: categoryKey,
+    findCategory: findCategory,
+    resolveDefaultCategory: resolveDefaultCategory,
+    resolveCategoryOptions: resolveCategoryOptions,
+    validateCategoryName: validateCategoryName,
+    addCategory: addCategory,
+    renameCategory: renameCategory,
+    removeCategory: removeCategory,
+    countEntriesUsingCategory: countEntriesUsingCategory,
+    renameCategoryInEntries: renameCategoryInEntries,
+    sanitizeCategories: sanitizeCategories,
+    loadCategories: loadCategories,
+    saveCategories: saveCategories,
     formatCents: formatCents,
     parseAmountToCents: parseAmountToCents,
     todayString: todayString,
