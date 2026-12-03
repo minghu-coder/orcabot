@@ -1497,3 +1497,277 @@ test('#15 撤销删除连同天气一起恢复', () => {
   const loaded = Core.loadEntries(storage, { today: '2026-12-01' });
   assert.equal(loaded.entries[0].weather, 'snow');
 });
+
+test('#16 地点按码点裁剪：去首尾空白，空白/超长/非字符串都视为未记录', () => {
+  assert.equal(Core.MAX_PLACE_LENGTH, 20);
+  assert.equal(Core.normalizePlace('公司'), '公司');
+  assert.equal(Core.normalizePlace('  公司  '), '公司');
+  assert.equal(Core.normalizePlace('　公司　'), '公司');
+  assert.equal(Core.normalizePlace('地铁 站'), '地铁 站', '内部空格保留');
+  assert.equal(Core.normalizePlace('一'.repeat(20)), '一'.repeat(20));
+  assert.equal(Core.normalizePlace('一'.repeat(21)), '');
+  assert.equal(Core.normalizePlace('😀'.repeat(20)), '😀'.repeat(20), '按 Unicode 码点计数');
+  assert.equal(Core.normalizePlace('😀'.repeat(21)), '');
+  assert.equal(Core.normalizePlace('   '), '');
+  assert.equal(Core.normalizePlace('　　'), '');
+  assert.equal(Core.normalizePlace(''), '');
+  assert.equal(Core.normalizePlace(null), '');
+  assert.equal(Core.normalizePlace(undefined), '');
+  assert.equal(Core.normalizePlace(42), '');
+  assert.equal(Core.normalizePlace({ place: '公司' }), '');
+
+  assert.equal(Core.placeLabel('公司'), '公司');
+  assert.equal(Core.placeLabel('  公司  '), '公司');
+  assert.equal(Core.placeLabel(''), Core.UNRECORDED_PLACE_LABEL);
+  assert.equal(Core.placeLabel(undefined), '未记录');
+  assert.equal(Core.placeLabel('一'.repeat(21)), '未记录');
+});
+
+test('#16 表单校验：地点不填可提交，只有空白/超长被拦下并给出错误码', () => {
+  const base = { amount: '10', category: '餐饮', date: '2026-12-01' };
+
+  const omitted = Core.validateDraft(base);
+  assert.equal(omitted.ok, true);
+  assert.equal('place' in omitted.value, false);
+
+  const blank = Core.validateDraft(Object.assign({}, base, { place: '' }));
+  assert.equal(blank.ok, true);
+  assert.equal('place' in blank.value, false);
+
+  const trimmed = Core.validateDraft(Object.assign({}, base, { place: '  公司  ' }));
+  assert.equal(trimmed.ok, true);
+  assert.equal(trimmed.value.place, '公司');
+
+  const fullWidthTrimmed = Core.validateDraft(Object.assign({}, base, { place: '　地铁 站　' }));
+  assert.equal(fullWidthTrimmed.ok, true);
+  assert.equal(fullWidthTrimmed.value.place, '地铁 站');
+
+  const exactly20 = Core.validateDraft(Object.assign({}, base, { place: '一'.repeat(20) }));
+  assert.equal(exactly20.ok, true);
+  assert.equal(exactly20.value.place, '一'.repeat(20));
+
+  const spaces = Core.validateDraft(Object.assign({}, base, { place: '   ' }));
+  assert.equal(spaces.ok, false);
+  assert.equal(spaces.errors.place, 'empty');
+  assert.equal(spaces.value, null);
+
+  const tooLong = Core.validateDraft(Object.assign({}, base, { place: '一'.repeat(21) }));
+  assert.equal(tooLong.ok, false);
+  assert.equal(tooLong.errors.place, 'too-long');
+
+  const nonString = Core.validateDraft(Object.assign({}, base, { place: 42 }));
+  assert.equal(nonString.ok, false);
+  assert.equal(nonString.errors.place, 'invalid');
+});
+
+test('#16 地点随记录持久化；旧数据缺地点不补字段、不计修复、不改写', () => {
+  const storage = makeStorage();
+  const entries = [
+    entry(1000, '餐饮', { id: 'a', place: '公司' }),
+    entry(2000, '交通', { id: 'b' })
+  ];
+  assert.equal(Core.saveEntries(storage, entries), true);
+  const loaded = Core.loadEntries(storage, { today: '2026-12-01' });
+  assert.equal(loaded.issue, null);
+  assert.deepEqual(loaded.entries, entries);
+  assert.equal('place' in loaded.entries[1], false, '未填地点保持缺字段');
+  assert.equal(Core.totalCents(loaded.entries), 3000);
+
+  const raw = [
+    { id: 'old-1', amount: 1234, category: '餐饮', date: '2026-12-01', note: '旧记录' },
+    { id: 'new-1', amount: 1000, category: '交通', date: '2026-12-01', note: '新记录', place: ' 公司 ' }
+  ];
+  const sanitized = Core.sanitizeEntries(raw, { today: '2026-12-01' });
+  assert.equal(sanitized.repaired, 0, '缺地点不算字段缺失修复');
+  assert.equal(sanitized.dropped, 0);
+  assert.equal('place' in sanitized.entries[0], false, '旧记录保持未记录');
+  assert.equal(sanitized.entries[1].place, '公司', '读取时去掉首尾空格');
+
+  // 加载旧数据不产生修复提示，也不会改写存储。
+  const legacyStorage = makeStorage({ [Core.STORAGE_KEY]: JSON.stringify(raw) });
+  const before = legacyStorage.getItem(Core.STORAGE_KEY);
+  const legacyLoaded = Core.loadEntries(legacyStorage, { today: '2026-12-01' });
+  assert.equal(legacyLoaded.issue, null);
+  assert.equal(legacyStorage.getItem(Core.STORAGE_KEY), before, '读取时不改写原始数据');
+
+  // 非法地点（非字符串、超过 20 个码点）同样按未记录：忽略、不计修复、可重复读取。
+  const invalidRaw = [
+    { id: 'x', amount: 100, category: '餐饮', date: '2026-12-01', note: '', place: 42 },
+    { id: 'y', amount: 200, category: '餐饮', date: '2026-12-01', note: '', place: '一'.repeat(21) },
+    { id: 'z', amount: 300, category: '餐饮', date: '2026-12-01', note: '', place: '   ' },
+    { id: 'w', amount: 400, category: '餐饮', date: '2026-12-01', note: '', place: null }
+  ];
+  const invalid = Core.sanitizeEntries(invalidRaw, { today: '2026-12-01' });
+  assert.equal(invalid.repaired, 0, '非法地点不按修复处理');
+  assert.equal(invalid.entries.length, 4);
+  invalid.entries.forEach((item) => {
+    assert.equal('place' in item, false);
+  });
+  const again = Core.sanitizeEntries(invalid.entries, { today: '2026-12-01' });
+  assert.deepEqual(again.entries, invalid.entries);
+  assert.equal(again.repaired, 0);
+  assert.equal(Core.totalCents(invalid.entries), 1000);
+});
+
+test('#16 地点列表从记录收集：去重、去空、忽略非法值并按中文排序', () => {
+  const entries = [
+    entry(100, '餐饮', { id: 'a', place: '上海' }),
+    entry(100, '餐饮', { id: 'b', place: '北京' }),
+    entry(100, '餐饮', { id: 'c', place: ' 上海 ' }),
+    entry(100, '餐饮', { id: 'd' }),
+    entry(100, '餐饮', { id: 'e', place: '   ' }),
+    entry(100, '餐饮', { id: 'f', place: '广州' }),
+    entry(100, '餐饮', { id: 'g', place: 42 }),
+    entry(100, '餐饮', { id: 'h', place: '一'.repeat(21) }),
+    null
+  ];
+  assert.deepEqual(Core.collectPlaces(entries), ['北京', '广州', '上海']);
+  assert.deepEqual(Core.collectPlaces([]), []);
+  assert.deepEqual(Core.collectPlaces(null), []);
+
+  // 记录删除后地点列表同步消失；筛选不再命中任何记录（界面据此回退「全部」）。
+  const removed = Core.removeEntryById(entries, 'b');
+  assert.deepEqual(Core.collectPlaces(removed.entries), ['广州', '上海']);
+  assert.deepEqual(Core.filterEntries(removed.entries, { place: '北京' }), []);
+});
+
+test('#16 按地点筛选：全部、单个地点、未记录、未知值', () => {
+  const entries = [
+    entry(100, '餐饮', { id: 'company-1', place: '公司' }),
+    entry(200, '餐饮', { id: 'subway-1', place: '地铁站' }),
+    entry(300, '交通', { id: 'none-1' }),
+    entry(400, '交通', { id: 'bad-1', place: '一'.repeat(21) }),
+    entry(500, '交通', { id: 'blank-1', place: '   ' })
+  ];
+
+  assert.deepEqual(
+    Core.filterEntriesByPlace(entries, '').map((item) => item.id),
+    ['company-1', 'subway-1', 'none-1', 'bad-1', 'blank-1']
+  );
+  assert.deepEqual(
+    Core.filterEntriesByPlace(entries, '公司').map((item) => item.id),
+    ['company-1']
+  );
+  assert.deepEqual(
+    Core.filterEntriesByPlace(entries, ' 公司 ').map((item) => item.id),
+    ['company-1'],
+    '筛选值同样去掉首尾空格'
+  );
+  assert.deepEqual(Core.filterEntriesByPlace(entries, '地铁站').map((item) => item.id), ['subway-1']);
+  assert.deepEqual(
+    Core.filterEntriesByPlace(entries, Core.PLACE_FILTER_UNRECORDED).map((item) => item.id),
+    ['none-1', 'bad-1', 'blank-1'],
+    '缺失、空白与非法值都算未记录'
+  );
+  assert.deepEqual(Core.filterEntriesByPlace(entries, '不存在'), [], '未知筛选值不匹配任何记录');
+  assert.deepEqual(
+    Core.filterEntriesByPlace(entries, '一'.repeat(21)),
+    [],
+    '超长筛选值不匹配任何记录'
+  );
+  assert.equal(entries.length, 5, '原数组不被修改');
+});
+
+test('#16 五滤镜组合：分类 × 记账人 × 心情 × 天气 × 地点按 AND 生效', () => {
+  const entries = [
+    entry(1000, '餐饮', { id: 'a', bookkeeper: '我', mood: 'happy', weather: 'sunny', place: '公司' }),
+    entry(2000, '餐饮', { id: 'b', bookkeeper: '小明', mood: 'happy', weather: 'sunny', place: '公司' }),
+    entry(3000, '交通', { id: 'c', bookkeeper: '我', mood: 'happy', weather: 'rain', place: '地铁站' }),
+    entry(4000, '餐饮', { id: 'd', bookkeeper: '我', mood: 'calm', weather: 'sunny', place: '公司' }),
+    entry(5000, '餐饮', { id: 'e', bookkeeper: '我' }),
+    entry(6000, '餐饮', { id: 'f', bookkeeper: '我', mood: 'happy', weather: 'Sunny', place: '   ' })
+  ];
+  const ids = (filters) => Core.filterEntries(entries, filters).map((item) => item.id);
+
+  assert.deepEqual(ids({}), ['a', 'b', 'c', 'd', 'e', 'f']);
+  assert.deepEqual(ids({ place: '公司' }), ['a', 'b', 'd']);
+  assert.deepEqual(ids({ place: Core.PLACE_FILTER_UNRECORDED }), ['e', 'f']);
+  assert.deepEqual(ids({ category: '餐饮', place: '公司' }), ['a', 'b', 'd']);
+  assert.deepEqual(
+    ids({ bookkeeper: '我', mood: 'happy', weather: 'sunny', place: '公司' }),
+    ['a']
+  );
+  assert.deepEqual(
+    ids({ category: '餐饮', bookkeeper: '我', mood: 'calm', weather: 'sunny', place: '公司' }),
+    ['d']
+  );
+  assert.deepEqual(
+    ids({ category: '餐饮', bookkeeper: '小明', mood: 'happy', weather: 'rain', place: '地铁站' }),
+    [],
+    '五滤镜无交集时为空'
+  );
+  assert.deepEqual(
+    ids({ category: '餐饮', mood: 'happy', weather: Core.WEATHER_FILTER_UNRECORDED, place: Core.PLACE_FILTER_UNRECORDED }),
+    ['f']
+  );
+  assert.deepEqual(
+    ids({ place: '公司', weather: 'sunny', mood: 'happy', bookkeeper: '我', category: '餐饮' }),
+    ids({ category: '餐饮', bookkeeper: '我', mood: 'happy', weather: 'sunny', place: '公司' }),
+    '筛选顺序不影响结果'
+  );
+  assert.deepEqual(ids({ category: '餐饮', place: '不存在' }), [], '未知地点筛选值不匹配');
+  assert.equal(entries.length, 6);
+  assert.deepEqual(
+    entries.map((item) => item.id),
+    ['a', 'b', 'c', 'd', 'e', 'f'],
+    '原数组不被修改'
+  );
+});
+
+test('#16 地点不参与合计与分类统计', () => {
+  const withPlaces = [
+    entry(1000, '餐饮', { id: 'a', place: '公司' }),
+    entry(2000, '交通', { id: 'b', place: '地铁站' }),
+    entry(3000, '餐饮', { id: 'c' })
+  ];
+  const withoutPlaces = withPlaces.map((item) => {
+    const copy = Object.assign({}, item);
+    delete copy.place;
+    return copy;
+  });
+
+  assert.equal(Core.totalCents(withPlaces), 6000);
+  assert.equal(Core.totalCents(withPlaces), Core.totalCents(withoutPlaces));
+  assert.deepEqual(Core.summarizeByCategory(withPlaces), Core.summarizeByCategory(withoutPlaces));
+  assert.deepEqual(
+    Core.summarizeByCategory(withPlaces).rows.map((row) => [row.category, row.amount, row.count]),
+    [
+      ['餐饮', 4000, 2],
+      ['交通', 2000, 1]
+    ]
+  );
+});
+
+test('#16 撤销删除连同地点一起恢复', () => {
+  const entries = [
+    entry(1000, '餐饮', { id: 'a', place: '公司', mood: 'happy', weather: 'sunny' }),
+    entry(2000, '交通', { id: 'b' })
+  ];
+  const removed = Core.removeEntryById(entries, 'a');
+  assert.equal(removed.removed.place, '公司');
+
+  const restored = Core.insertEntryAt(removed.entries, removed.removed, removed.index);
+  assert.deepEqual(
+    restored.map((item) => item.id),
+    ['a', 'b']
+  );
+  assert.equal(restored[0].place, '公司');
+  assert.equal(restored[0].mood, 'happy');
+  assert.equal(restored[0].weather, 'sunny');
+
+  // 撤销时按当前分类/记账人归一化不会丢掉地点。
+  const normalized = Core.normalizeEntryBookkeeper(
+    Core.normalizeEntryCategory(removed.removed, {
+      categories: ['餐饮', '交通'],
+      defaultCategory: '餐饮'
+    }),
+    { bookkeepers: ['我', '小明'], defaultBookkeeper: '我' }
+  );
+  assert.equal(normalized.place, '公司');
+  assert.equal(normalized.amount, 1000);
+
+  const storage = makeStorage();
+  assert.equal(Core.saveEntries(storage, restored), true);
+  const loaded = Core.loadEntries(storage, { today: '2026-12-01' });
+  assert.equal(loaded.entries[0].place, '公司');
+});

@@ -488,6 +488,15 @@ select[aria-invalid="true"]:focus {
   white-space: nowrap;
 }
 
+.entry-place {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .entry-delete {
   flex: none;
   padding: 6px 9px;

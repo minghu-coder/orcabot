@@ -51,6 +51,12 @@
 
   var UNASSIGNED_LABEL = Core.UNASSIGNED_BOOKKEEPER_LABEL;
 
+  var PLACE_ERRORS = {
+    'empty': '地点不能只有空格，请填写内容或留空。',
+    'too-long': '地点不能超过 ' + Core.MAX_PLACE_LENGTH + ' 个字符。',
+    'invalid': '请输入有效的地点。'
+  };
+
   var UNDO_WINDOW_MS = 8000;
 
   var elements = {
@@ -63,6 +69,8 @@
     bookkeeperFieldError: document.getElementById('bookkeeper-field-error'),
     mood: document.getElementById('mood'),
     weather: document.getElementById('weather'),
+    place: document.getElementById('place'),
+    placeError: document.getElementById('place-error'),
     date: document.getElementById('date'),
     dateError: document.getElementById('date-error'),
     note: document.getElementById('note'),
@@ -84,6 +92,7 @@
     filterBookkeeper: document.getElementById('filter-bookkeeper'),
     filterMood: document.getElementById('filter-mood'),
     filterWeather: document.getElementById('filter-weather'),
+    filterPlace: document.getElementById('filter-place'),
     settingsOpen: document.getElementById('settings-open'),
     settingsBackdrop: document.getElementById('settings-backdrop'),
     settingsClose: document.getElementById('settings-close'),
@@ -114,6 +123,7 @@
     filterBookkeeper: '',
     filterMood: '',
     filterWeather: '',
+    filterPlace: '',
     editingCategory: null,
     editingBookkeeper: null,
     settingsTab: 'categories',
@@ -658,6 +668,7 @@
     setFieldError(elements.amount, elements.amountError, '');
     setFieldError(elements.category, elements.categoryFieldError, '');
     setFieldError(elements.bookkeeper, elements.bookkeeperFieldError, '');
+    setFieldError(elements.place, elements.placeError, '');
     setFieldError(elements.date, elements.dateError, '');
     setFieldError(elements.note, elements.noteError, '');
   }
@@ -891,6 +902,42 @@
     elements.filterWeather.value = state.filterWeather;
   }
 
+  /**
+   * 重建明细的地点筛选下拉：全部 / 未记录 / 已有记录中出现过的地点。
+   * 地点列表从当前记录动态生成（去空、去重、按中文排序），不写死在代码里；
+   * 选中的地点因记录删除而消失时自动回退到「全部」。
+   * @param {string} [preferred]
+   * @returns {string} 当前筛选值，空字符串表示全部
+   */
+  function renderPlaceFilterOptions(preferred) {
+    var wanted = typeof preferred === 'string' ? preferred : state.filterPlace;
+    var places = Core.collectPlaces(state.entries);
+    var valid =
+      wanted === '' ||
+      wanted === Core.PLACE_FILTER_UNRECORDED ||
+      places.indexOf(wanted) >= 0;
+    state.filterPlace = valid ? wanted : '';
+
+    var fragment = document.createDocumentFragment();
+    var all = document.createElement('option');
+    all.value = '';
+    all.textContent = '全部地点';
+    fragment.appendChild(all);
+    var unrecorded = document.createElement('option');
+    unrecorded.value = Core.PLACE_FILTER_UNRECORDED;
+    unrecorded.textContent = Core.UNRECORDED_PLACE_LABEL;
+    fragment.appendChild(unrecorded);
+    places.forEach(function (place) {
+      var option = document.createElement('option');
+      option.value = place;
+      option.textContent = place;
+      fragment.appendChild(option);
+    });
+    elements.filterPlace.textContent = '';
+    elements.filterPlace.appendChild(fragment);
+    elements.filterPlace.value = state.filterPlace;
+  }
+
   function renderList() {
     var fragment = document.createDocumentFragment();
     elements.list.textContent = '';
@@ -898,7 +945,8 @@
       category: state.filter,
       bookkeeper: state.filterBookkeeper,
       mood: state.filterMood,
-      weather: state.filterWeather
+      weather: state.filterWeather,
+      place: state.filterPlace
     });
 
     visible.forEach(function (entry) {
@@ -909,6 +957,7 @@
       item.dataset.bookkeeper = entry.bookkeeper || '';
       item.dataset.mood = entry.mood || '';
       item.dataset.weather = entry.weather || '';
+      item.dataset.place = entry.place || '';
 
       var dot = el('span', 'cat-dot cat-' + categorySlug(entry.category));
 
@@ -922,6 +971,7 @@
       meta.appendChild(el('span', 'entry-bookkeeper', entry.bookkeeper ? '记账人 ' + entry.bookkeeper : UNASSIGNED_LABEL));
       meta.appendChild(el('span', 'entry-mood', Core.moodLabel(entry.mood)));
       meta.appendChild(el('span', 'entry-weather', Core.weatherLabel(entry.weather)));
+      meta.appendChild(el('span', 'entry-place', Core.placeLabel(entry.place)));
       meta.appendChild(el('span', 'entry-note', entry.note || '无备注'));
 
       body.appendChild(line);
@@ -945,7 +995,13 @@
     });
 
     elements.list.appendChild(fragment);
-    var activeFilters = [state.filter, state.filterBookkeeper, state.filterMood, state.filterWeather].filter(Boolean);
+    var activeFilters = [
+      state.filter,
+      state.filterBookkeeper,
+      state.filterMood,
+      state.filterWeather,
+      state.filterPlace
+    ].filter(Boolean);
     var filterActive = activeFilters.length > 0;
     if (activeFilters.length > 1) {
       elements.listEmpty.textContent = '当前筛选下还没有记录。';
@@ -961,6 +1017,12 @@
       elements.listEmpty.textContent = '「' + Core.moodLabel(state.filterMood) + '」下还没有记录。';
     } else if (state.filterWeather) {
       elements.listEmpty.textContent = '「' + Core.weatherLabel(state.filterWeather) + '」下还没有记录。';
+    } else if (state.filterPlace) {
+      var placeFilterLabel =
+        state.filterPlace === Core.PLACE_FILTER_UNRECORDED
+          ? Core.UNRECORDED_PLACE_LABEL
+          : state.filterPlace;
+      elements.listEmpty.textContent = '「' + placeFilterLabel + '」下还没有记录。';
     } else {
       elements.listEmpty.textContent = '还没有记录，先记一笔吧。';
     }
@@ -1010,6 +1072,8 @@
     renderTotal();
     // 明细里是否还有「未指定」会随记录增删变化，每次渲染都同步筛选选项。
     renderBookkeeperFilterOptions();
+    // 地点选项完全由当前记录生成，记录增删后同步；选中的地点消失时回退「全部」。
+    renderPlaceFilterOptions();
     renderList();
     renderStats();
   }
@@ -1080,6 +1144,7 @@
         bookkeeper: elements.bookkeeper.value,
         mood: elements.mood.value,
         weather: elements.weather.value,
+        place: elements.place.value,
         date: elements.date.value,
         note: elements.note.value
       },
@@ -1102,6 +1167,13 @@
       }
       if (validation.errors.bookkeeper) {
         setFieldError(elements.bookkeeper, elements.bookkeeperFieldError, '请选择有效的记账人。');
+      }
+      if (validation.errors.place) {
+        setFieldError(
+          elements.place,
+          elements.placeError,
+          PLACE_ERRORS[validation.errors.place] || '请输入有效的地点。'
+        );
       }
       if (validation.errors.date) {
         setFieldError(elements.date, elements.dateError, '请选择有效日期。');
@@ -1136,6 +1208,9 @@
     if (validation.value.weather) {
       entry.weather = validation.value.weather;
     }
+    if (validation.value.place) {
+      entry.place = validation.value.place;
+    }
 
     state.entries.unshift(entry);
     persist();
@@ -1145,6 +1220,7 @@
     elements.note.value = '';
     elements.mood.value = '';
     elements.weather.value = '';
+    elements.place.value = '';
     clearFieldErrors();
     elements.amount.focus();
     showToast('已记一笔 ' + entry.category + ' ¥' + Core.formatCents(entry.amount), null);
@@ -1300,6 +1376,7 @@
     renderMoodFilterOptions('');
     renderWeatherSelect('');
     renderWeatherFilterOptions('');
+    renderPlaceFilterOptions('');
 
     elements.form.addEventListener('submit', handleSubmit);
     elements.amount.addEventListener('input', function () {
@@ -1313,6 +1390,9 @@
     });
     elements.note.addEventListener('input', function () {
       setFieldError(elements.note, elements.noteError, '');
+    });
+    elements.place.addEventListener('input', function () {
+      setFieldError(elements.place, elements.placeError, '');
     });
     elements.toastUndo.addEventListener('click', undoDelete);
     elements.bannerClose.addEventListener('click', function () {
@@ -1386,6 +1466,16 @@
         Core.normalizeWeather(value) !== '';
       state.filterWeather = valid ? value : '';
       elements.filterWeather.value = state.filterWeather;
+      renderList();
+    });
+    elements.filterPlace.addEventListener('change', function () {
+      var value = elements.filterPlace.value;
+      var valid =
+        value === '' ||
+        value === Core.PLACE_FILTER_UNRECORDED ||
+        Core.collectPlaces(state.entries).indexOf(value) >= 0;
+      state.filterPlace = valid ? value : '';
+      elements.filterPlace.value = state.filterPlace;
       renderList();
     });
 

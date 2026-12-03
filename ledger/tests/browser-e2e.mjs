@@ -275,7 +275,9 @@ const SNAPSHOT_EXPRESSION = `(() => {
       mood: node.dataset.mood || '',
       moodText: node.querySelector('.entry-mood') ? node.querySelector('.entry-mood').textContent : '',
       weather: node.dataset.weather || '',
-      weatherText: node.querySelector('.entry-weather') ? node.querySelector('.entry-weather').textContent : ''
+      weatherText: node.querySelector('.entry-weather') ? node.querySelector('.entry-weather').textContent : '',
+      place: node.dataset.place || '',
+      placeText: node.querySelector('.entry-place') ? node.querySelector('.entry-place').textContent : ''
     })),
     stats: Array.from(document.querySelectorAll('#stats .stat')).map((node) => ({
       category: node.dataset.category,
@@ -325,6 +327,12 @@ const SNAPSHOT_EXPRESSION = `(() => {
     weatherSelectValue: document.getElementById('weather').value,
     weatherOptions: Array.from(document.getElementById('weather').options).map((option) => option.value),
     weatherOptionTexts: Array.from(document.getElementById('weather').options).map((option) => option.textContent),
+    placeValue: document.getElementById('place').value,
+    placeError: {
+      hidden: document.getElementById('place-error').hidden,
+      text: document.getElementById('place-error').textContent,
+      ariaInvalid: document.getElementById('place').getAttribute('aria-invalid')
+    },
     filterValue: document.getElementById('filter-category').value,
     filterOptions: Array.from(document.getElementById('filter-category').options).map((option) => option.value),
     filterBookkeeperValue: document.getElementById('filter-bookkeeper').value,
@@ -342,6 +350,13 @@ const SNAPSHOT_EXPRESSION = `(() => {
       (option) => option.value
     ),
     filterWeatherTexts: Array.from(document.getElementById('filter-weather').options).map(
+      (option) => option.textContent
+    ),
+    filterPlaceValue: document.getElementById('filter-place').value,
+    filterPlaceOptions: Array.from(document.getElementById('filter-place').options).map(
+      (option) => option.value
+    ),
+    filterPlaceTexts: Array.from(document.getElementById('filter-place').options).map(
       (option) => option.textContent
     ),
     listCount: document.getElementById('list-count').textContent,
@@ -388,7 +403,7 @@ async function snapshot(cdp) {
   return cdp.evaluate(SNAPSHOT_EXPRESSION);
 }
 
-async function addEntry(cdp, amount, category, note = '', bookkeeper = null, mood = null, weather = null) {
+async function addEntry(cdp, amount, category, note = '', bookkeeper = null, mood = null, weather = null, place = null) {
   const bookkeeperAssignment =
     bookkeeper === null
       ? ''
@@ -399,12 +414,17 @@ async function addEntry(cdp, amount, category, note = '', bookkeeper = null, moo
     weather === null
       ? ''
       : 'document.getElementById(\'weather\').value = ' + JSON.stringify(weather) + ';';
+  const placeAssignment =
+    place === null
+      ? ''
+      : 'document.getElementById(\'place\').value = ' + JSON.stringify(place) + ';';
   await cdp.evaluate(`(() => {
     document.getElementById('amount').value = ${JSON.stringify(amount)};
     document.getElementById('category').value = ${JSON.stringify(category)};
     ${bookkeeperAssignment}
     ${moodAssignment}
     ${weatherAssignment}
+    ${placeAssignment}
     document.getElementById('note').value = ${JSON.stringify(note)};
     document.getElementById('entry-form').requestSubmit();
     return true;
@@ -473,6 +493,15 @@ async function selectMoodFilter(cdp, value) {
 async function selectWeatherFilter(cdp, value) {
   await cdp.evaluate(`(() => {
     const select = document.getElementById('filter-weather');
+    select.value = ${JSON.stringify(value)};
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+    return true;
+  })()`);
+}
+
+async function selectPlaceFilter(cdp, value) {
+  await cdp.evaluate(`(() => {
+    const select = document.getElementById('filter-place');
     select.value = ${JSON.stringify(value)};
     select.dispatchEvent(new Event('change', { bubbles: true }));
     return true;
@@ -2470,6 +2499,451 @@ async function main() {
       '#15 移动端记录刷新后天气仍在',
       view.rows.find((row) => row.amountCents === 300).weatherText === '❄️ 雪',
       view.rows.map((row) => row.weatherText).join(',')
+    );
+    await cdp.send('Emulation.clearDeviceMetricsOverride');
+
+    // ---------- #16：记账地点 ----------
+    await cdp.evaluate(`(() => {
+      localStorage.clear();
+      localStorage.setItem(
+        window.LedgerCore.BOOKKEEPER_STORAGE_KEY,
+        JSON.stringify({ version: 1, bookkeepers: ['我', '小明'], default: '我' })
+      );
+      return true;
+    })()`);
+    await reloadPage(cdp);
+    view = await snapshot(cdp);
+    check('#16 表单地点默认为空', view.placeValue === '', view.placeValue);
+    check(
+      '#16 地点筛选默认全部并包含未记录',
+      view.filterPlaceValue === '' &&
+        view.filterPlaceOptions.join(',') === ',__unrecorded__' &&
+        view.filterPlaceTexts.join(',') === '全部地点,未记录',
+      view.filterPlaceOptions.join(',') + '/' + view.filterPlaceTexts.join(',')
+    );
+
+    // 只有空白：中文提示、不写入、聚焦地点输入
+    await cdp.evaluate(`(() => {
+      document.getElementById('amount').value = '10';
+      document.getElementById('place').value = '   ';
+      document.getElementById('entry-form').requestSubmit();
+      return true;
+    })()`);
+    view = await snapshot(cdp);
+    check(
+      '#16 只有空白的地点被拒绝并提示中文',
+      !view.placeError.hidden && view.placeError.text === '地点不能只有空格，请填写内容或留空。',
+      view.placeError.text
+    );
+    check('#16 空白地点不新增记录', view.rows.length === 0 && view.total === '0.00', view.total);
+    check(
+      '#16 空白地点聚焦地点输入并标记 aria-invalid',
+      view.focusedId === 'place' && view.placeError.ariaInvalid === 'true',
+      view.focusedId + '/' + view.placeError.ariaInvalid
+    );
+
+    await cdp.evaluate(`(() => {
+      const input = document.getElementById('place');
+      input.value = '一'.repeat(21);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      document.getElementById('entry-form').requestSubmit();
+      return true;
+    })()`);
+    view = await snapshot(cdp);
+    check(
+      '#16 超过 20 个字符的地点被拒绝并提示中文',
+      !view.placeError.hidden && view.placeError.text === '地点不能超过 20 个字符。',
+      view.placeError.text
+    );
+    check('#16 超长地点不新增记录', view.rows.length === 0 && view.total === '0.00', view.total);
+
+    await addEntry(cdp, '10.00', '餐饮', '公司午饭', '我', 'happy', 'sunny', '公司');
+    await addEntry(cdp, '20.00', '交通', '地铁回家', '我', 'calm', 'rain', '地铁站');
+    await addEntry(cdp, '5.00', '餐饮', '没填地点', '我', '', '', '');
+    await addEntry(cdp, '7.00', '餐饮', '小明公司', '小明', 'happy', 'cloudy', ' 公司 ');
+    view = await snapshot(cdp);
+    check(
+      '#16 选地点记账不阻断提交',
+      view.rows.length === 4 && view.total === '42.00',
+      view.rows.length + '/' + view.total
+    );
+    check(
+      '#16 明细显示每条记录的地点，未填显示未记录',
+      view.rows.find((row) => row.amountCents === 1000).placeText === '公司' &&
+        view.rows.find((row) => row.amountCents === 2000).placeText === '地铁站' &&
+        view.rows.find((row) => row.amountCents === 500).placeText === '未记录' &&
+        view.rows.find((row) => row.amountCents === 500).place === '',
+      view.rows.map((row) => row.amountCents + ':' + row.placeText).join(',')
+    );
+    const placeStored = JSON.parse(view.stored);
+    check(
+      '#16 地点随记录持久化并去掉首尾空格',
+      placeStored.entries.filter((item) => item.amount === 1000 && item.place === '公司').length === 1 &&
+        placeStored.entries.filter((item) => item.amount === 700 && item.place === '公司').length === 1 &&
+        placeStored.entries.filter((item) => item.amount === 500 && !('place' in item)).length === 1,
+      JSON.stringify(placeStored.entries.map((item) => item.amount + ':' + item.place))
+    );
+    check(
+      '#16 地点筛选选项由记录动态生成并按中文排序',
+      view.filterPlaceOptions.join(',') === ',__unrecorded__,地铁站,公司' &&
+        view.filterPlaceTexts.join(',') === '全部地点,未记录,地铁站,公司',
+      view.filterPlaceOptions.join(',') + '/' + view.filterPlaceTexts.join(',')
+    );
+    check('#16 表单提交后地点输入清空', view.placeValue === '', view.placeValue);
+    check(
+      '#16 地点不影响合计与分类统计',
+      view.total === '42.00' && sameStats(view.stats, { 餐饮: 2200, 交通: 2000 }),
+      view.total + '/' + JSON.stringify(statsMap(view.stats))
+    );
+
+    await reloadPage(cdp);
+    view = await snapshot(cdp);
+    check(
+      '#16 刷新后地点仍在',
+      view.rows.length === 4 &&
+        view.rows.find((row) => row.amountCents === 1000).placeText === '公司' &&
+        view.rows.find((row) => row.amountCents === 2000).placeText === '地铁站' &&
+        view.rows.find((row) => row.amountCents === 500).placeText === '未记录',
+      view.rows.map((row) => row.amountCents + ':' + row.placeText).join(',')
+    );
+    check(
+      '#16 刷新后合计与分类统计不变',
+      view.total === '42.00' && sameStats(view.stats, { 餐饮: 2200, 交通: 2000 }),
+      view.total + '/' + JSON.stringify(statsMap(view.stats))
+    );
+
+    await selectPlaceFilter(cdp, '公司');
+    view = await snapshot(cdp);
+    check(
+      '#16 按地点筛选只显示对应记录',
+      view.filterPlaceValue === '公司' &&
+        view.rows.length === 2 &&
+        view.rows.every((row) => row.place === '公司') &&
+        view.rows.map((row) => row.amountCents).sort((a, b) => a - b).join(',') === '700,1000',
+      view.filterPlaceValue + '/' + view.rows.map((row) => row.amountCents).join(',')
+    );
+    check('#16 地点筛选计数正确', view.listCount === '2 / 4 笔记录', view.listCount);
+    await selectPlaceFilter(cdp, '__unrecorded__');
+    view = await snapshot(cdp);
+    check(
+      '#16 筛选未记录只显示没有地点的记录',
+      view.filterPlaceValue === '__unrecorded__' && view.rows.length === 1 && view.rows[0].amountCents === 500,
+      view.filterPlaceValue + '/' + view.rows.map((row) => row.amountCents).join(',')
+    );
+    await selectPlaceFilter(cdp, '地铁站');
+    view = await snapshot(cdp);
+    check(
+      '#16 筛选地铁站只显示对应记录',
+      view.rows.length === 1 && view.rows[0].amountCents === 2000 && view.rows[0].placeText === '地铁站',
+      view.rows.map((row) => row.amountCents).join(',')
+    );
+    await selectPlaceFilter(cdp, '');
+
+    // 五滤镜叠加：分类 × 记账人 × 心情 × 天气 × 地点
+    await selectFilter(cdp, '餐饮');
+    await selectBookkeeperFilter(cdp, '我');
+    await selectMoodFilter(cdp, 'happy');
+    await selectWeatherFilter(cdp, 'sunny');
+    await selectPlaceFilter(cdp, '公司');
+    view = await snapshot(cdp);
+    check(
+      '#16 五滤镜同时生效',
+      view.filterValue === '餐饮' &&
+        view.filterBookkeeperValue === '我' &&
+        view.filterMoodValue === 'happy' &&
+        view.filterWeatherValue === 'sunny' &&
+        view.filterPlaceValue === '公司' &&
+        view.rows.length === 1 &&
+        view.rows[0].amountCents === 1000,
+      [
+        view.filterValue,
+        view.filterBookkeeperValue,
+        view.filterMoodValue,
+        view.filterWeatherValue,
+        view.filterPlaceValue,
+        view.rows.length
+      ].join('/')
+    );
+    await selectWeatherFilter(cdp, 'rain');
+    view = await snapshot(cdp);
+    check(
+      '#16 五滤镜无交集时显示空状态',
+      view.rows.length === 0 &&
+        view.emptyVisible &&
+        view.emptyText === '当前筛选下还没有记录。' &&
+        view.listCount === '0 / 4 笔记录',
+      view.rows.length + '/' + view.emptyText + '/' + view.listCount
+    );
+    // 换一种选择顺序得到相同结果
+    await selectWeatherFilter(cdp, '');
+    await selectPlaceFilter(cdp, '');
+    await selectFilter(cdp, '');
+    await selectMoodFilter(cdp, '');
+    await selectBookkeeperFilter(cdp, '');
+    await selectPlaceFilter(cdp, '公司');
+    await selectWeatherFilter(cdp, 'sunny');
+    await selectMoodFilter(cdp, 'happy');
+    await selectBookkeeperFilter(cdp, '我');
+    await selectFilter(cdp, '餐饮');
+    view = await snapshot(cdp);
+    check(
+      '#16 五滤镜筛选顺序不影响结果',
+      view.rows.length === 1 && view.rows[0].amountCents === 1000,
+      view.rows.map((row) => row.amountCents).join(',')
+    );
+    await selectFilter(cdp, '');
+    await selectBookkeeperFilter(cdp, '');
+    await selectMoodFilter(cdp, '');
+    await selectWeatherFilter(cdp, '');
+    await selectPlaceFilter(cdp, '');
+    view = await snapshot(cdp);
+    check('#16 清除全部筛选恢复四条记录', view.rows.length === 4, view.rows.length);
+
+    // 选中地点后删除该地点的最后一条记录：筛选回退「全部」
+    await selectPlaceFilter(cdp, '地铁站');
+    view = await snapshot(cdp);
+    check('#16 删除前按地点筛选命中一条', view.rows.length === 1 && view.rows[0].amountCents === 2000);
+    await cdp.evaluate(`(() => {
+      const button = document.querySelector('.entry[data-amount="2000"] button[data-action="delete"]');
+      if (!button) throw new Error('未找到待删除记录');
+      button.click();
+      return true;
+    })()`);
+    view = await snapshot(cdp);
+    check(
+      '#16 选中地点消失后筛选回退全部',
+      view.filterPlaceValue === '' &&
+        view.rows.length === 3 &&
+        !view.filterPlaceOptions.includes('地铁站') &&
+        view.listCount === '3 笔记录',
+      view.filterPlaceValue + '/' + view.rows.length + '/' + view.filterPlaceOptions.join(',')
+    );
+    check('#16 删除带地点的记录后提供撤销', view.toastVisible && view.undoVisible, view.toastText);
+    await cdp.evaluate("document.getElementById('toast-undo').click(); true");
+    view = await snapshot(cdp);
+    check(
+      '#16 撤销后地点一起恢复',
+      view.rows.length === 4 &&
+        view.rows.find((row) => row.amountCents === 2000).placeText === '地铁站' &&
+        view.filterPlaceOptions.includes('地铁站') &&
+        view.total === '42.00',
+      view.total + '/' + view.rows.map((row) => row.placeText).join(',')
+    );
+    check(
+      '#16 撤销恢复后地点仍持久化',
+      JSON.parse(view.stored).entries.some((item) => item.amount === 2000 && item.place === '地铁站'),
+      view.stored
+    );
+
+    // 单滤镜无结果时的空状态文案与所选地点一致
+    await selectPlaceFilter(cdp, '__unrecorded__');
+    view = await snapshot(cdp);
+    check('#16 未记录筛选先命中一条', view.rows.length === 1 && view.rows[0].amountCents === 500);
+    await cdp.evaluate(`(() => {
+      const button = document.querySelector('.entry[data-amount="500"] button[data-action="delete"]');
+      if (!button) throw new Error('未找到待删除记录');
+      button.click();
+      return true;
+    })()`);
+    view = await snapshot(cdp);
+    check(
+      '#16 未记录筛选无结果时文案与筛选一致',
+      view.filterPlaceValue === '__unrecorded__' &&
+        view.rows.length === 0 &&
+        view.emptyVisible &&
+        view.emptyText === '「未记录」下还没有记录。' &&
+        view.listCount === '0 / 3 笔记录',
+      view.filterPlaceValue + '/' + view.emptyText + '/' + view.listCount
+    );
+    await cdp.evaluate("document.getElementById('toast-undo').click(); true");
+    view = await snapshot(cdp);
+    check(
+      '#16 撤销后未记录筛选恢复命中',
+      view.filterPlaceValue === '__unrecorded__' && view.rows.length === 1 && view.rows[0].amountCents === 500,
+      view.rows.length + '/' + view.filterPlaceValue
+    );
+    await selectPlaceFilter(cdp, '');
+
+    // 地点仍有记录时筛选保持；最后一条被删后回退
+    await selectPlaceFilter(cdp, '公司');
+    await cdp.evaluate(`(() => {
+      const button = document.querySelector('.entry[data-amount="1000"] button[data-action="delete"]');
+      if (!button) throw new Error('未找到待删除记录');
+      button.click();
+      return true;
+    })()`);
+    view = await snapshot(cdp);
+    check(
+      '#16 地点仍有记录时筛选保持',
+      view.filterPlaceValue === '公司' && view.rows.length === 1 && view.rows[0].amountCents === 700,
+      view.filterPlaceValue + '/' + view.rows.map((row) => row.amountCents).join(',')
+    );
+    await cdp.evaluate(`(() => {
+      const button = document.querySelector('.entry[data-amount="700"] button[data-action="delete"]');
+      if (!button) throw new Error('未找到待删除记录');
+      button.click();
+      return true;
+    })()`);
+    view = await snapshot(cdp);
+    check(
+      '#16 地点最后一条记录删除后筛选回退全部',
+      view.filterPlaceValue === '' &&
+        !view.filterPlaceOptions.includes('公司') &&
+        view.rows.length === 2 &&
+        view.listCount === '2 笔记录',
+      view.filterPlaceValue + '/' + view.rows.length + '/' + view.filterPlaceOptions.join(',')
+    );
+    await cdp.evaluate("document.getElementById('toast-undo').click(); true");
+    view = await snapshot(cdp);
+    check(
+      '#16 撤销后记录与地点恢复且筛选保持全部',
+      view.rows.length === 3 &&
+        view.rows.find((row) => row.amountCents === 700).placeText === '公司' &&
+        view.filterPlaceValue === '' &&
+        view.total === '32.00',
+      view.total + '/' + view.rows.map((row) => row.placeText).join(',')
+    );
+
+    // 旧数据没有地点：显示未记录，不提示自动修复，合计与统计不变
+    const legacyPlaceEntries = [
+      { id: 'old-1', amount: 1234, category: '餐饮', date: '2026-12-01', note: '旧记录' },
+      { id: 'old-2', amount: 1000, category: '交通', date: '2026-12-01', note: '旧记录', bookkeeper: '我' }
+    ];
+    await cdp.evaluate(`(() => {
+      localStorage.setItem(
+        window.LedgerCore.STORAGE_KEY,
+        ${JSON.stringify(JSON.stringify(legacyPlaceEntries))}
+      );
+      return true;
+    })()`);
+    await reloadPage(cdp);
+    view = await snapshot(cdp);
+    check(
+      '#16 旧记录没有地点时显示未记录',
+      view.rows.length === 2 && view.rows.every((row) => row.placeText === '未记录' && row.place === ''),
+      view.rows.map((row) => row.placeText).join(',')
+    );
+    check('#16 旧记录合计不受影响', view.total === '22.34', view.total);
+    check(
+      '#16 旧记录分类统计不受影响',
+      sameStats(view.stats, { 餐饮: 1234, 交通: 1000 }),
+      JSON.stringify(statsMap(view.stats))
+    );
+    check(
+      '#16 旧记录缺地点不提示自动修复',
+      !view.bannerVisible && !view.bannerText.includes('自动修复'),
+      view.bannerVisible + '/' + view.bannerText
+    );
+    check(
+      '#16 旧记录不改写存储',
+      view.stored === JSON.stringify(legacyPlaceEntries),
+      view.stored
+    );
+    check(
+      '#16 旧记录下地点筛选只有全部与未记录',
+      view.filterPlaceOptions.join(',') === ',__unrecorded__',
+      view.filterPlaceOptions.join(',')
+    );
+    await selectPlaceFilter(cdp, '__unrecorded__');
+    view = await snapshot(cdp);
+    check('#16 旧记录全部归入未记录筛选', view.rows.length === 2, view.rows.length);
+    await selectPlaceFilter(cdp, '');
+
+    // 非法地点（非字符串、超过 20 个码点、只有空白）按未记录处理：不白屏、不提示修复、不改写存储
+    const invalidPlaceEntries = [
+      { id: 'bad-1', amount: 500, category: '餐饮', date: '2026-12-01', note: '', place: 42 },
+      { id: 'bad-2', amount: 600, category: '餐饮', date: '2026-12-01', note: '', place: '一'.repeat(21) },
+      { id: 'bad-3', amount: 700, category: '餐饮', date: '2026-12-01', note: '', place: '   ' }
+    ];
+    await cdp.evaluate(`(() => {
+      localStorage.setItem(
+        window.LedgerCore.STORAGE_KEY,
+        ${JSON.stringify(JSON.stringify(invalidPlaceEntries))}
+      );
+      return true;
+    })()`);
+    await reloadPage(cdp);
+    view = await snapshot(cdp);
+    check(
+      '#16 非法地点按未记录处理且不白屏',
+      view.heading === '记账本' &&
+        view.rows.length === 3 &&
+        view.rows.every((row) => row.placeText === '未记录'),
+      view.rows.map((row) => row.placeText).join(',')
+    );
+    check(
+      '#16 非法地点不提示自动修复',
+      !view.bannerVisible && !view.bannerText.includes('自动修复'),
+      view.bannerText
+    );
+    check(
+      '#16 非法地点不被改写',
+      view.stored === JSON.stringify(invalidPlaceEntries),
+      view.stored
+    );
+    check('#16 非法地点不影响合计', view.total === '18.00', view.total);
+    await selectPlaceFilter(cdp, '__unrecorded__');
+    view = await snapshot(cdp);
+    check('#16 非法地点归入未记录筛选', view.rows.length === 3, view.rows.length);
+    await selectPlaceFilter(cdp, '');
+    await reloadPage(cdp);
+    view = await snapshot(cdp);
+    check(
+      '#16 非法地点重复加载结果一致',
+      view.rows.length === 3 && view.rows.every((row) => row.placeText === '未记录') && view.total === '18.00',
+      view.rows.length + '/' + view.total
+    );
+
+    // 420px 移动端地点可用
+    await cdp.send('Emulation.setDeviceMetricsOverride', {
+      width: 420,
+      height: 900,
+      deviceScaleFactor: 1,
+      mobile: true
+    });
+    await reloadPage(cdp);
+    await delay(100);
+    const mobilePlaceView = await cdp.evaluate(`(() => {
+      const formRect = document.getElementById('place').getBoundingClientRect();
+      const filterRect = document.getElementById('filter-place').getBoundingClientRect();
+      return {
+        formWidth: formRect.width,
+        formHeight: formRect.height,
+        filterWidth: filterRect.width,
+        filterHeight: filterRect.height,
+        placeTexts: Array.from(document.querySelectorAll('#entry-list .entry-place')).map(
+          (node) => node.textContent
+        ),
+        scrollWidth: document.documentElement.scrollWidth
+      };
+    })()`);
+    check(
+      '#16 420px 移动端地点表单与筛选可用',
+      mobilePlaceView.formWidth > 0 &&
+        mobilePlaceView.formHeight > 0 &&
+        mobilePlaceView.filterWidth > 0 &&
+        mobilePlaceView.filterHeight > 0 &&
+        mobilePlaceView.placeTexts.length === 3,
+      JSON.stringify(mobilePlaceView)
+    );
+    check(
+      '#16 420px 移动端无横向溢出',
+      mobilePlaceView.scrollWidth <= 421,
+      mobilePlaceView.scrollWidth
+    );
+    await addEntry(cdp, '3.00', '餐饮', '移动端地点', '我', '', '', '移动端');
+    view = await snapshot(cdp);
+    check(
+      '#16 420px 移动端可填地点记账',
+      view.rows.length === 4 && view.rows.find((row) => row.amountCents === 300).placeText === '移动端',
+      view.rows.map((row) => row.amountCents + ':' + row.placeText).join(',')
+    );
+    await reloadPage(cdp);
+    view = await snapshot(cdp);
+    check(
+      '#16 移动端记录刷新后地点仍在',
+      view.rows.find((row) => row.amountCents === 300).placeText === '移动端',
+      view.rows.map((row) => row.placeText).join(',')
     );
     await cdp.send('Emulation.clearDeviceMetricsOverride');
 
