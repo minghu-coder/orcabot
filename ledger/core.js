@@ -85,6 +85,12 @@
   var UNRECORDED_PLACE_LABEL = '未记录';
   // 明细筛选里「未记录」的选项值；与正常的手填地点不会冲突。
   var PLACE_FILTER_UNRECORDED = '__unrecorded__';
+  // 「未记录」是展示文案、PLACE_FILTER_UNRECORDED 是筛选内部值，二者都是地点的保留名。
+  // 允许它们作为地点会出现同名筛选项，或让记录永远无法通过地点筛选命中，因此保存时拒绝。
+  var RESERVED_PLACE_KEYS = Object.freeze([
+    placeKey(UNRECORDED_PLACE_LABEL),
+    placeKey(PLACE_FILTER_UNRECORDED)
+  ]);
 
   // 单笔金额上限：9,999,999,999.99 元。防止异常输入撑爆安全整数。
   var MAX_AMOUNT_CENTS = 999999999999;
@@ -1157,6 +1163,19 @@
   }
 
   /**
+   * 地点保留名比较键：全角空格转半角后去掉所有空白，
+   * 与分类/记账人判重时的空白归一规则一致；普通地点仍按 normalizePlace 保存。
+   * @param {*} raw
+   * @returns {string}
+   */
+  function placeKey(raw) {
+    if (typeof raw !== 'string') {
+      return '';
+    }
+    return raw.replace(/　/g, ' ').replace(/\s+/g, '');
+  }
+
+  /**
    * 规范化地点：只接受字符串，去掉首尾空白后按 Unicode 码点限制 1–20 个字符。
    * 缺失、只有空白、超长与非字符串一律返回空字符串（视为未记录）。
    * @param {*} raw
@@ -1655,6 +1674,9 @@
         place = data.place.trim();
         if (place === '') {
           errors.place = 'empty';
+        } else if (RESERVED_PLACE_KEYS.indexOf(placeKey(place)) >= 0) {
+          // 「未记录」与筛选内部值是保留名，带空白或全角空格的写法同样拒绝。
+          errors.place = 'reserved';
         } else if (Array.from(place).length > MAX_PLACE_LENGTH) {
           errors.place = 'too-long';
         }
@@ -1856,6 +1878,7 @@
     weatherLabel: weatherLabel,
     filterEntriesByWeather: filterEntriesByWeather,
     normalizePlace: normalizePlace,
+    placeKey: placeKey,
     placeLabel: placeLabel,
     collectPlaces: collectPlaces,
     filterEntriesByPlace: filterEntriesByPlace,

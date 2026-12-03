@@ -1560,6 +1560,52 @@ test('#16 表单校验：地点不填可提交，只有空白/超长被拦下并
   assert.equal(nonString.errors.place, 'invalid');
 });
 
+test('#16 地点保留名「未记录」与 __unrecorded__ 被拒，普通地名不受影响', () => {
+  const base = { amount: '10', category: '餐饮', date: '2026-12-01' };
+  const reserved = [
+    '未记录',
+    ' 未记录 ',
+    '　未记录　',
+    '未　记录',
+    '未 记 录',
+    '　未　记　录　',
+    '__unrecorded__',
+    ' __unrecorded__ ',
+    '　__unrecorded__　',
+    '__unrecorded __',
+    '__ unrecorded__',
+    '__un\trecorded__'
+  ];
+  reserved.forEach((raw) => {
+    const result = Core.validateDraft(Object.assign({}, base, { place: raw }));
+    assert.equal(result.ok, false, '输入 ' + JSON.stringify(raw) + ' 应被拒绝');
+    assert.equal(result.errors.place, 'reserved', '输入 ' + JSON.stringify(raw) + ' 的错误码');
+    assert.equal(result.value, null);
+  });
+
+  const allowed = [
+    ['未记录的店', '未记录的店'],
+    [' 未记录的店 ', '未记录的店'],
+    ['未记录店', '未记录店'],
+    ['记录', '记录'],
+    ['unrecorded', 'unrecorded'],
+    ['__x__', '__x__'],
+    ['__unrecorded___', '__unrecorded___'],
+    ['未记录 的店', '未记录 的店']
+  ];
+  allowed.forEach(([raw, expected]) => {
+    const result = Core.validateDraft(Object.assign({}, base, { place: raw }));
+    assert.equal(result.ok, true, '输入 ' + JSON.stringify(raw) + ' 应被接受');
+    assert.equal(result.value.place, expected);
+  });
+
+  // 空白归一键只用于保留名比较，不改变普通地点的保存值。
+  assert.equal(Core.placeKey('　未　记　录　'), '未记录');
+  assert.equal(Core.placeKey(' __unrecorded__ '), '__unrecorded__');
+  assert.equal(Core.placeKey('未记录的店'), '未记录的店');
+  assert.equal(Core.placeKey(null), '');
+});
+
 test('#16 地点随记录持久化；旧数据缺地点不补字段、不计修复、不改写', () => {
   const storage = makeStorage();
   const entries = [

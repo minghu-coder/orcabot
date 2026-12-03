@@ -54,6 +54,7 @@
   var PLACE_ERRORS = {
     'empty': '地点不能只有空格，请填写内容或留空。',
     'too-long': '地点不能超过 ' + Core.MAX_PLACE_LENGTH + ' 个字符。',
+    'reserved': '「' + Core.UNRECORDED_PLACE_LABEL + '」是保留名称，请换一个地点。',
     'invalid': '请输入有效的地点。'
   };
 
@@ -1169,11 +1170,16 @@
         setFieldError(elements.bookkeeper, elements.bookkeeperFieldError, '请选择有效的记账人。');
       }
       if (validation.errors.place) {
-        setFieldError(
-          elements.place,
-          elements.placeError,
-          PLACE_ERRORS[validation.errors.place] || '请输入有效的地点。'
-        );
+        var placeErrorMessage = PLACE_ERRORS[validation.errors.place] || '请输入有效的地点。';
+        // 内部筛选值与展示标签都是保留名，分别给出更准确的提示。
+        if (
+          validation.errors.place === 'reserved' &&
+          Core.placeKey(elements.place.value) === Core.placeKey(Core.PLACE_FILTER_UNRECORDED)
+        ) {
+          placeErrorMessage =
+            '「' + Core.PLACE_FILTER_UNRECORDED + '」是系统保留值，请换一个地点。';
+        }
+        setFieldError(elements.place, elements.placeError, placeErrorMessage);
       }
       if (validation.errors.date) {
         setFieldError(elements.date, elements.dateError, '请选择有效日期。');

@@ -2557,6 +2557,45 @@ async function main() {
     );
     check('#16 超长地点不新增记录', view.rows.length === 0 && view.total === '0.00', view.total);
 
+    await cdp.evaluate(`(() => {
+      const input = document.getElementById('place');
+      input.value = '未记录';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      document.getElementById('entry-form').requestSubmit();
+      return true;
+    })()`);
+    view = await snapshot(cdp);
+    check(
+      '#16 「未记录」作为地点被拒并提示中文',
+      !view.placeError.hidden && view.placeError.text === '「未记录」是保留名称，请换一个地点。',
+      view.placeError.text
+    );
+    check(
+      '#16 保留名「未记录」不新增记录',
+      view.rows.length === 0 && view.total === '0.00',
+      view.rows.length + '/' + view.total
+    );
+
+    await cdp.evaluate(`(() => {
+      const input = document.getElementById('place');
+      input.value = '__unrecorded__';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      document.getElementById('entry-form').requestSubmit();
+      return true;
+    })()`);
+    view = await snapshot(cdp);
+    check(
+      '#16 内部筛选值作为地点被拒并提示中文',
+      !view.placeError.hidden &&
+        view.placeError.text === '「__unrecorded__」是系统保留值，请换一个地点。',
+      view.placeError.text
+    );
+    check(
+      '#16 保留名 __unrecorded__ 不新增记录',
+      view.rows.length === 0 && view.total === '0.00',
+      view.rows.length + '/' + view.total
+    );
+
     await addEntry(cdp, '10.00', '餐饮', '公司午饭', '我', 'happy', 'sunny', '公司');
     await addEntry(cdp, '20.00', '交通', '地铁回家', '我', 'calm', 'rain', '地铁站');
     await addEntry(cdp, '5.00', '餐饮', '没填地点', '我', '', '', '');
