@@ -106,6 +106,18 @@
         </div>
 
         <div class="field">
+          <label for="place">地点（可选）</label>
+          <input
+            id="place"
+            name="place"
+            type="text"
+            autocomplete="off"
+            placeholder="例如：公司、地铁站"
+            aria-describedby="place-error">
+          <p class="field-error" id="place-error" role="alert" hidden></p>
+        </div>
+
+        <div class="field">
           <label for="note">备注</label>
           <input id="note" name="note" type="text" maxlength="80" autocomplete="off" placeholder="可选，例如：午饭" aria-describedby="note-error">
           <p class="field-error" id="note-error" role="alert" hidden></p>
@@ -146,6 +158,11 @@
           <!-- 选项由 app.js 依据 Core.WEATHERS 生成，避免与核心清单重复维护。 -->
           <select id="filter-weather" class="filter-select">
             <option value="">全部天气</option>
+          </select>
+          <label class="visually-hidden" for="filter-place">按地点筛选</label>
+          <!-- 地点选项完全由 app.js 从已有记录动态生成，不写死在页面里。 -->
+          <select id="filter-place" class="filter-select">
+            <option value="">全部地点</option>
           </select>
           <span class="list-count" id="list-count"></span>
         </div>

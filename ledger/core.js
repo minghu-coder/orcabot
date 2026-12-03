@@ -78,6 +78,20 @@
   // 明细筛选里「未记录」的选项值；与天气内部值（sunny 等）不会冲突。
   var WEATHER_FILTER_UNRECORDED = '__unrecorded__';
 
+  // 地点是每笔记录的可选自由文本（1–20 个 Unicode 码点），不做定位、不存坐标。
+  // 保存时只去掉首尾空白，长度上限按码点计算，与分类/记账人的计数方式一致。
+  var MAX_PLACE_LENGTH = 20;
+  // 没有地点的旧记录（以及没有填写地点的新记录）统一展示为「未记录」。
+  var UNRECORDED_PLACE_LABEL = '未记录';
+  // 明细筛选里「未记录」的选项值；与正常的手填地点不会冲突。
+  var PLACE_FILTER_UNRECORDED = '__unrecorded__';
+  // 「未记录」是展示文案、PLACE_FILTER_UNRECORDED 是筛选内部值，二者都是地点的保留名。
+  // 允许它们作为地点会出现同名筛选项，或让记录永远无法通过地点筛选命中，因此保存时拒绝。
+  var RESERVED_PLACE_KEYS = Object.freeze([
+    placeKey(UNRECORDED_PLACE_LABEL),
+    placeKey(PLACE_FILTER_UNRECORDED)
+  ]);
+
   // 单笔金额上限：9,999,999,999.99 元。防止异常输入撑爆安全整数。
   var MAX_AMOUNT_CENTS = 999999999999;
   var MAX_NOTE_LENGTH = 80;
@@ -1149,13 +1163,113 @@
   }
 
   /**
-   * 明细筛选：分类 × 记账人 × 心情 × 天气同时生效（AND 关系，判断顺序不影响结果）。
+   * 地点保留名比较键：全角空格转半角后去掉所有空白，
+   * 与分类/记账人判重时的空白归一规则一致；普通地点仍按 normalizePlace 保存。
+   * @param {*} raw
+   * @returns {string}
+   */
+  function placeKey(raw) {
+    if (typeof raw !== 'string') {
+      return '';
+    }
+    return raw.replace(/　/g, ' ').replace(/\s+/g, '');
+  }
+
+  /**
+   * 规范化地点：只接受字符串，去掉首尾空白后按 Unicode 码点限制 1–20 个字符。
+   * 缺失、只有空白、超长与非字符串一律返回空字符串（视为未记录）。
+   * @param {*} raw
+   * @returns {string}
+   */
+  function normalizePlace(raw) {
+    if (typeof raw !== 'string') {
+      return '';
+    }
+    var place = raw.trim();
+    if (place === '' || Array.from(place).length > MAX_PLACE_LENGTH) {
+      return '';
+    }
+    return place;
+  }
+
+  /**
+   * 地点的展示文案：合法值原样返回，缺失或非法值返回「未记录」。
+   * @param {*} raw
+   * @returns {string}
+   */
+  function placeLabel(raw) {
+    var place = normalizePlace(raw);
+    return place === '' ? UNRECORDED_PLACE_LABEL : place;
+  }
+
+  /**
+   * 从记录中收集出现过的地点：忽略空值与非法值，去重后按中文排序。
+   * 纯函数，不修改入参，也不会补写记录。
+   * @param {Array} entries
+   * @returns {Array<string>}
+   */
+  function collectPlaces(entries) {
+    var list = Array.isArray(entries) ? entries : [];
+    var seen = Object.create(null);
+    var places = [];
+    for (var i = 0; i < list.length; i++) {
+      var entry = list[i];
+      if (!entry) {
+        continue;
+      }
+      var place = normalizePlace(entry.place);
+      if (place === '' || seen[place]) {
+        continue;
+      }
+      seen[place] = true;
+      places.push(place);
+    }
+    places.sort(function (a, b) {
+      var order = a.localeCompare(b, 'zh');
+      if (order !== 0) {
+        return order;
+      }
+      return a < b ? -1 : a > b ? 1 : 0;
+    });
+    return places;
+  }
+
+  /**
+   * 按地点筛选记录（纯函数，不修改入参）。
+   * @param {Array} entries
+   * @param {string} filter 空字符串表示全部；PLACE_FILTER_UNRECORDED 表示未记录。
+   * @returns {Array}
+   */
+  function filterEntriesByPlace(entries, filter) {
+    var list = Array.isArray(entries) ? entries : [];
+    if (filter === undefined || filter === null || filter === '') {
+      return list.slice();
+    }
+    if (filter === PLACE_FILTER_UNRECORDED) {
+      return list.filter(function (entry) {
+        return !entry || normalizePlace(entry.place) === '';
+      });
+    }
+    var place = normalizePlace(filter);
+    if (place === '') {
+      // 未知的筛选值不匹配任何记录，避免把非法值当成「全部」。
+      return [];
+    }
+    return list.filter(function (entry) {
+      return !!entry && normalizePlace(entry.place) === place;
+    });
+  }
+
+  /**
+   * 明细筛选：分类 × 记账人 × 心情 × 天气 × 地点同时生效（AND 关系，判断顺序不影响结果）。
    * 每个筛选值为空字符串时表示不限制。
    * @param {Array} entries
-   * @param {{category?: string, bookkeeper?: string, mood?: string, weather?: string}} [filters]
+   * @param {{category?: string, bookkeeper?: string, mood?: string, weather?: string,
+   *          place?: string}} [filters]
    *        分类为名称；记账人为名称或 BOOKKEEPER_FILTER_UNASSIGNED；
    *        心情为内部值或 MOOD_FILTER_UNRECORDED；
-   *        天气为内部值或 WEATHER_FILTER_UNRECORDED。
+   *        天气为内部值或 WEATHER_FILTER_UNRECORDED；
+   *        地点为手填文本或 PLACE_FILTER_UNRECORDED。
    * @returns {Array}
    */
   function filterEntries(entries, filters) {
@@ -1170,6 +1284,9 @@
     var weather = typeof opts.weather === 'string' ? opts.weather : '';
     var weatherValue = normalizeWeather(weather);
     var wantUnrecordedWeather = weather === WEATHER_FILTER_UNRECORDED;
+    var place = typeof opts.place === 'string' ? opts.place : '';
+    var placeValue = normalizePlace(place);
+    var wantUnrecordedPlace = place === PLACE_FILTER_UNRECORDED;
 
     return list.filter(function (entry) {
       if (!entry) {
@@ -1204,6 +1321,16 @@
             return false;
           }
         } else if (weatherValue === '' || entryWeather !== weatherValue) {
+          return false;
+        }
+      }
+      if (place !== '') {
+        var entryPlace = normalizePlace(entry.place);
+        if (wantUnrecordedPlace) {
+          if (entryPlace !== '') {
+            return false;
+          }
+        } else if (placeValue === '' || entryPlace !== placeValue) {
           return false;
         }
       }
@@ -1367,6 +1494,10 @@
       // 天气同理：缺失、非法值按「未记录」，不补字段、不计修复。
       var weather = normalizeWeather(item.weather);
 
+      // 地点是可选自由文本：缺失、非法值（非字符串、超过 20 个码点）都按「未记录」处理，
+      // 不补字段、不计修复，避免旧数据在每次刷新时被反复改写。
+      var place = normalizePlace(item.place);
+
       if (repaired) {
         result.repaired += 1;
       }
@@ -1385,6 +1516,9 @@
       }
       if (weather !== '') {
         entry.weather = weather;
+      }
+      if (place !== '') {
+        entry.place = place;
       }
       result.entries.push(entry);
     }
@@ -1466,13 +1600,13 @@
   /**
    * 校验表单草稿。
    * @param {{amount?: *, category?: string, date?: string, note?: string,
-   *          bookkeeper?: string, mood?: string, weather?: string}} draft
+   *          bookkeeper?: string, mood?: string, weather?: string, place?: string}} draft
    * @param {Array|{categories?: Array, defaultCategory?: string,
    *          bookkeepers?: Array, defaultBookkeeper?: string}} [options]
    *        分类与记账人列表；缺省时使用默认值。
    * @returns {{ok: boolean, errors: Object, value: null|{amount:number,
    *            category:string, date:string, note:string, bookkeeper?:string,
-   *            mood?:string, weather?:string}}}
+   *            mood?:string, weather?:string, place?:string}}}
    */
   function validateDraft(draft, options) {
     var data = draft || {};
@@ -1530,6 +1664,25 @@
     // 天气同样可选，缺失或非法值按「未记录」处理，不阻断提交。
     var weather = normalizeWeather(data.weather);
 
+    // 地点可选：不填（空字符串）表示未记录，不阻断提交；
+    // 只有空白，或去空白后超过 20 个码点时给出错误码，由界面提示且不写入。
+    var place = '';
+    if (data.place !== undefined && data.place !== null && data.place !== '') {
+      if (typeof data.place !== 'string') {
+        errors.place = 'invalid';
+      } else {
+        place = data.place.trim();
+        if (place === '') {
+          errors.place = 'empty';
+        } else if (RESERVED_PLACE_KEYS.indexOf(placeKey(place)) >= 0) {
+          // 「未记录」与筛选内部值是保留名，带空白或全角空格的写法同样拒绝。
+          errors.place = 'reserved';
+        } else if (Array.from(place).length > MAX_PLACE_LENGTH) {
+          errors.place = 'too-long';
+        }
+      }
+    }
+
     var ok = Object.keys(errors).length === 0;
     var value = null;
     if (ok) {
@@ -1543,6 +1696,9 @@
       }
       if (weather !== '') {
         value.weather = weather;
+      }
+      if (place !== '') {
+        value.place = place;
       }
     }
     return {
@@ -1679,6 +1835,9 @@
     WEATHER_VALUES: WEATHER_VALUES,
     UNRECORDED_WEATHER_LABEL: UNRECORDED_WEATHER_LABEL,
     WEATHER_FILTER_UNRECORDED: WEATHER_FILTER_UNRECORDED,
+    MAX_PLACE_LENGTH: MAX_PLACE_LENGTH,
+    UNRECORDED_PLACE_LABEL: UNRECORDED_PLACE_LABEL,
+    PLACE_FILTER_UNRECORDED: PLACE_FILTER_UNRECORDED,
     MAX_AMOUNT_CENTS: MAX_AMOUNT_CENTS,
     MAX_NOTE_LENGTH: MAX_NOTE_LENGTH,
     normalizeCategoryName: normalizeCategoryName,
@@ -1718,6 +1877,11 @@
     normalizeWeather: normalizeWeather,
     weatherLabel: weatherLabel,
     filterEntriesByWeather: filterEntriesByWeather,
+    normalizePlace: normalizePlace,
+    placeKey: placeKey,
+    placeLabel: placeLabel,
+    collectPlaces: collectPlaces,
+    filterEntriesByPlace: filterEntriesByPlace,
     filterEntries: filterEntries,
     formatCents: formatCents,
     parseAmountToCents: parseAmountToCents,
