@@ -273,7 +273,9 @@ const SNAPSHOT_EXPRESSION = `(() => {
       bookkeeper: node.dataset.bookkeeper || '',
       bookkeeperText: node.querySelector('.entry-bookkeeper') ? node.querySelector('.entry-bookkeeper').textContent : '',
       mood: node.dataset.mood || '',
-      moodText: node.querySelector('.entry-mood') ? node.querySelector('.entry-mood').textContent : ''
+      moodText: node.querySelector('.entry-mood') ? node.querySelector('.entry-mood').textContent : '',
+      weather: node.dataset.weather || '',
+      weatherText: node.querySelector('.entry-weather') ? node.querySelector('.entry-weather').textContent : ''
     })),
     stats: Array.from(document.querySelectorAll('#stats .stat')).map((node) => ({
       category: node.dataset.category,
@@ -282,6 +284,7 @@ const SNAPSHOT_EXPRESSION = `(() => {
     })),
     stored: localStorage.getItem(window.LedgerCore.STORAGE_KEY),
     emptyVisible: !document.getElementById('empty-state').hidden,
+    emptyText: document.getElementById('empty-state').textContent,
     statsEmptyVisible: !document.getElementById('stats-empty').hidden,
     bannerVisible: !document.getElementById('banner').hidden,
     bannerText: document.getElementById('banner-text').textContent,
@@ -319,6 +322,9 @@ const SNAPSHOT_EXPRESSION = `(() => {
     moodSelectValue: document.getElementById('mood').value,
     moodOptions: Array.from(document.getElementById('mood').options).map((option) => option.value),
     moodOptionTexts: Array.from(document.getElementById('mood').options).map((option) => option.textContent),
+    weatherSelectValue: document.getElementById('weather').value,
+    weatherOptions: Array.from(document.getElementById('weather').options).map((option) => option.value),
+    weatherOptionTexts: Array.from(document.getElementById('weather').options).map((option) => option.textContent),
     filterValue: document.getElementById('filter-category').value,
     filterOptions: Array.from(document.getElementById('filter-category').options).map((option) => option.value),
     filterBookkeeperValue: document.getElementById('filter-bookkeeper').value,
@@ -331,6 +337,13 @@ const SNAPSHOT_EXPRESSION = `(() => {
     filterMoodValue: document.getElementById('filter-mood').value,
     filterMoodOptions: Array.from(document.getElementById('filter-mood').options).map((option) => option.value),
     filterMoodTexts: Array.from(document.getElementById('filter-mood').options).map((option) => option.textContent),
+    filterWeatherValue: document.getElementById('filter-weather').value,
+    filterWeatherOptions: Array.from(document.getElementById('filter-weather').options).map(
+      (option) => option.value
+    ),
+    filterWeatherTexts: Array.from(document.getElementById('filter-weather').options).map(
+      (option) => option.textContent
+    ),
     listCount: document.getElementById('list-count').textContent,
     settingsVisible: !document.getElementById('settings-backdrop').hidden,
     settingsEntry: !!document.getElementById('settings-open'),
@@ -375,18 +388,23 @@ async function snapshot(cdp) {
   return cdp.evaluate(SNAPSHOT_EXPRESSION);
 }
 
-async function addEntry(cdp, amount, category, note = '', bookkeeper = null, mood = null) {
+async function addEntry(cdp, amount, category, note = '', bookkeeper = null, mood = null, weather = null) {
   const bookkeeperAssignment =
     bookkeeper === null
       ? ''
       : 'document.getElementById(\'bookkeeper\').value = ' + JSON.stringify(bookkeeper) + ';';
   const moodAssignment =
     mood === null ? '' : 'document.getElementById(\'mood\').value = ' + JSON.stringify(mood) + ';';
+  const weatherAssignment =
+    weather === null
+      ? ''
+      : 'document.getElementById(\'weather\').value = ' + JSON.stringify(weather) + ';';
   await cdp.evaluate(`(() => {
     document.getElementById('amount').value = ${JSON.stringify(amount)};
     document.getElementById('category').value = ${JSON.stringify(category)};
     ${bookkeeperAssignment}
     ${moodAssignment}
+    ${weatherAssignment}
     document.getElementById('note').value = ${JSON.stringify(note)};
     document.getElementById('entry-form').requestSubmit();
     return true;
@@ -446,6 +464,15 @@ async function selectBookkeeperFilter(cdp, value) {
 async function selectMoodFilter(cdp, value) {
   await cdp.evaluate(`(() => {
     const select = document.getElementById('filter-mood');
+    select.value = ${JSON.stringify(value)};
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+    return true;
+  })()`);
+}
+
+async function selectWeatherFilter(cdp, value) {
+  await cdp.evaluate(`(() => {
+    const select = document.getElementById('filter-weather');
     select.value = ${JSON.stringify(value)};
     select.dispatchEvent(new Event('change', { bubbles: true }));
     return true;
@@ -2091,6 +2118,358 @@ async function main() {
       '#14 移动端记录刷新后心情仍在',
       view.rows.find((row) => row.amountCents === 300).moodText === '😄 开心',
       view.rows.map((row) => row.moodText).join(',')
+    );
+    await cdp.send('Emulation.clearDeviceMetricsOverride');
+
+    // ---------- #15：记账天气 ----------
+    await cdp.evaluate(`(() => {
+      localStorage.clear();
+      localStorage.setItem(
+        window.LedgerCore.BOOKKEEPER_STORAGE_KEY,
+        JSON.stringify({ version: 1, bookkeepers: ['我', '小明'], default: '我' })
+      );
+      return true;
+    })()`);
+    await reloadPage(cdp);
+    view = await snapshot(cdp);
+    check(
+      '#15 表单天气默认未记录',
+      view.weatherSelectValue === '' && view.weatherOptionTexts[0] === '未记录',
+      view.weatherSelectValue + '/' + view.weatherOptionTexts[0]
+    );
+    check(
+      '#15 表单天气提供五种固定选项',
+      view.weatherOptions.join(',') === ',sunny,cloudy,overcast,rain,snow' &&
+        view.weatherOptionTexts.join(',') === '未记录,☀️ 晴,⛅ 多云,☁️ 阴,🌧️ 雨,❄️ 雪',
+      view.weatherOptions.join(',') + '/' + view.weatherOptionTexts.join(',')
+    );
+    check(
+      '#15 天气筛选提供全部、未记录与五种天气',
+      view.filterWeatherValue === '' &&
+        view.filterWeatherOptions.join(',') === ',__unrecorded__,sunny,cloudy,overcast,rain,snow' &&
+        view.filterWeatherTexts[0] === '全部天气' &&
+        view.filterWeatherTexts[1] === '未记录' &&
+        view.filterWeatherTexts.slice(2).join(',') === '☀️ 晴,⛅ 多云,☁️ 阴,🌧️ 雨,❄️ 雪',
+      view.filterWeatherOptions.join(',') + '/' + view.filterWeatherTexts.join(',')
+    );
+
+    await addEntry(cdp, '10.00', '餐饮', '晴天的一笔', '我', 'happy', 'sunny');
+    await addEntry(cdp, '20.00', '交通', '雨天的一笔', '我', 'heartache', 'rain');
+    await addEntry(cdp, '5.00', '餐饮', '没有天气', '我', '', '');
+    await addEntry(cdp, '7.00', '餐饮', '多云的一笔', '小明', 'calm', 'cloudy');
+    view = await snapshot(cdp);
+    check(
+      '#15 选天气记账不阻断提交',
+      view.rows.length === 4 && view.total === '42.00',
+      view.rows.length + '/' + view.total
+    );
+    check(
+      '#15 明细显示每条记录的天气',
+      view.rows.find((row) => row.amountCents === 1000).weatherText === '☀️ 晴' &&
+        view.rows.find((row) => row.amountCents === 2000).weatherText === '🌧️ 雨' &&
+        view.rows.find((row) => row.amountCents === 700).weatherText === '⛅ 多云',
+      view.rows.map((row) => row.amountCents + ':' + row.weatherText).join(',')
+    );
+    check(
+      '#15 不选天气显示未记录',
+      view.rows.find((row) => row.amountCents === 500).weatherText === '未记录' &&
+        view.rows.find((row) => row.amountCents === 500).weather === '',
+      view.rows.find((row) => row.amountCents === 500).weatherText
+    );
+
+    const weatherStored = JSON.parse(view.stored);
+    check(
+      '#15 天气以内部值持久化，未选保持缺字段',
+      weatherStored.entries.filter((item) => item.weather === 'sunny').length === 1 &&
+        weatherStored.entries.filter((item) => item.weather === 'rain').length === 1 &&
+        weatherStored.entries.filter((item) => item.weather === 'cloudy').length === 1 &&
+        weatherStored.entries.filter((item) => item.amount === 500 && !('weather' in item)).length === 1,
+      JSON.stringify(weatherStored.entries.map((item) => item.amount + ':' + item.weather))
+    );
+    check(
+      '#15 天气不影响合计与分类统计',
+      view.total === '42.00' && sameStats(view.stats, { 餐饮: 2200, 交通: 2000 }),
+      view.total + '/' + JSON.stringify(statsMap(view.stats))
+    );
+    check('#15 表单提交后天气回到未记录', view.weatherSelectValue === '', view.weatherSelectValue);
+
+    await reloadPage(cdp);
+    view = await snapshot(cdp);
+    check(
+      '#15 刷新后天气仍在',
+      view.rows.length === 4 &&
+        view.rows.find((row) => row.amountCents === 1000).weatherText === '☀️ 晴' &&
+        view.rows.find((row) => row.amountCents === 500).weatherText === '未记录',
+      view.rows.map((row) => row.amountCents + ':' + row.weatherText).join(',')
+    );
+    check(
+      '#15 刷新后合计与分类统计不变',
+      view.total === '42.00' && sameStats(view.stats, { 餐饮: 2200, 交通: 2000 }),
+      view.total + '/' + JSON.stringify(statsMap(view.stats))
+    );
+
+    await selectWeatherFilter(cdp, 'sunny');
+    view = await snapshot(cdp);
+    check(
+      '#15 按天气筛选只显示对应记录',
+      view.filterWeatherValue === 'sunny' && view.rows.length === 1 && view.rows[0].amountCents === 1000,
+      view.filterWeatherValue + '/' + view.rows.map((row) => row.amountCents).join(',')
+    );
+    check('#15 天气筛选计数正确', view.listCount === '1 / 4 笔记录', view.listCount);
+    await selectWeatherFilter(cdp, '__unrecorded__');
+    view = await snapshot(cdp);
+    check(
+      '#15 筛选未记录只显示没有天气的记录',
+      view.filterWeatherValue === '__unrecorded__' && view.rows.length === 1 && view.rows[0].amountCents === 500,
+      view.filterWeatherValue + '/' + view.rows.map((row) => row.amountCents).join(',')
+    );
+    await selectWeatherFilter(cdp, 'cloudy');
+    view = await snapshot(cdp);
+    check(
+      '#15 筛选多云只显示对应记录',
+      view.rows.length === 1 && view.rows[0].amountCents === 700 && view.rows[0].weatherText === '⛅ 多云',
+      view.rows.map((row) => row.amountCents).join(',')
+    );
+    await selectWeatherFilter(cdp, 'snow');
+    view = await snapshot(cdp);
+    check(
+      '#15 天气筛选无结果时显示空状态与对应文案',
+      view.rows.length === 0 &&
+        view.emptyVisible &&
+        view.emptyText === '「❄️ 雪」下还没有记录。' &&
+        view.listCount === '0 / 4 笔记录',
+      view.rows.length + '/' + view.emptyText + '/' + view.listCount
+    );
+    await selectWeatherFilter(cdp, '');
+    view = await snapshot(cdp);
+    check('#15 清除天气筛选恢复全部', view.filterWeatherValue === '' && view.rows.length === 4);
+
+    // 四滤镜叠加：分类 × 记账人 × 心情 × 天气
+    await selectFilter(cdp, '餐饮');
+    await selectBookkeeperFilter(cdp, '我');
+    await selectMoodFilter(cdp, 'happy');
+    await selectWeatherFilter(cdp, 'sunny');
+    view = await snapshot(cdp);
+    check(
+      '#15 分类×记账人×心情×天气同时生效',
+      view.filterValue === '餐饮' &&
+        view.filterBookkeeperValue === '我' &&
+        view.filterMoodValue === 'happy' &&
+        view.filterWeatherValue === 'sunny' &&
+        view.rows.length === 1 &&
+        view.rows[0].amountCents === 1000,
+      [view.filterValue, view.filterBookkeeperValue, view.filterMoodValue, view.filterWeatherValue, view.rows.length].join('/')
+    );
+    await selectWeatherFilter(cdp, 'rain');
+    view = await snapshot(cdp);
+    check(
+      '#15 四滤镜无交集时显示空状态',
+      view.rows.length === 0 && view.emptyVisible && view.listCount === '0 / 4 笔记录',
+      view.rows.length + '/' + view.listCount
+    );
+    // 换一种选择顺序得到相同结果
+    await selectWeatherFilter(cdp, '');
+    await selectFilter(cdp, '');
+    await selectWeatherFilter(cdp, 'sunny');
+    await selectFilter(cdp, '餐饮');
+    await selectBookkeeperFilter(cdp, '我');
+    await selectMoodFilter(cdp, 'happy');
+    view = await snapshot(cdp);
+    check(
+      '#15 四滤镜筛选顺序不影响结果',
+      view.rows.length === 1 && view.rows[0].amountCents === 1000,
+      view.rows.map((row) => row.amountCents).join(',')
+    );
+    await selectBookkeeperFilter(cdp, '小明');
+    await selectMoodFilter(cdp, 'calm');
+    await selectWeatherFilter(cdp, 'cloudy');
+    view = await snapshot(cdp);
+    check(
+      '#15 换一组四滤镜命中另一条记录',
+      view.rows.length === 1 && view.rows[0].amountCents === 700,
+      view.rows.map((row) => row.amountCents).join(',')
+    );
+    await selectBookkeeperFilter(cdp, '我');
+    await selectMoodFilter(cdp, '__unrecorded__');
+    await selectWeatherFilter(cdp, '__unrecorded__');
+    view = await snapshot(cdp);
+    check(
+      '#15 分类筛选可与未记录心情、未记录天气叠加',
+      view.filterValue === '餐饮' &&
+        view.filterMoodValue === '__unrecorded__' &&
+        view.filterWeatherValue === '__unrecorded__' &&
+        view.rows.length === 1 &&
+        view.rows[0].amountCents === 500,
+      [view.filterValue, view.filterMoodValue, view.filterWeatherValue, view.rows.length].join('/')
+    );
+    await selectFilter(cdp, '');
+    await selectBookkeeperFilter(cdp, '');
+    await selectMoodFilter(cdp, '');
+    await selectWeatherFilter(cdp, '');
+    view = await snapshot(cdp);
+    check('#15 清除全部筛选恢复四条记录', view.rows.length === 4, view.rows.length);
+
+    // 撤销删除恢复天气
+    await cdp.evaluate(`(() => {
+      const button = document.querySelector('.entry[data-amount="1000"] button[data-action="delete"]');
+      if (!button) throw new Error('未找到待删除记录');
+      button.click();
+      return true;
+    })()`);
+    view = await snapshot(cdp);
+    check(
+      '#15 删除带天气的记录后可撤销',
+      view.toastVisible && view.undoVisible && view.rows.length === 3 && view.total === '32.00',
+      view.total
+    );
+    await cdp.evaluate("document.getElementById('toast-undo').click(); true");
+    view = await snapshot(cdp);
+    check(
+      '#15 撤销后天气一起恢复',
+      view.rows.length === 4 &&
+        view.rows.find((row) => row.amountCents === 1000).weatherText === '☀️ 晴' &&
+        view.total === '42.00',
+      view.total + '/' + view.rows.map((row) => row.weatherText).join(',')
+    );
+    check(
+      '#15 撤销恢复后天气仍持久化',
+      JSON.parse(view.stored).entries.some((item) => item.amount === 1000 && item.weather === 'sunny'),
+      view.stored
+    );
+
+    // 旧数据没有天气：显示未记录，不提示自动修复，合计与统计不变
+    const legacyWeatherEntries = [
+      { id: 'old-1', amount: 1234, category: '餐饮', date: '2026-12-01', note: '旧记录' },
+      { id: 'old-2', amount: 1000, category: '交通', date: '2026-12-01', note: '旧记录', bookkeeper: '我' }
+    ];
+    await cdp.evaluate(`(() => {
+      localStorage.setItem(
+        window.LedgerCore.STORAGE_KEY,
+        ${JSON.stringify(JSON.stringify(legacyWeatherEntries))}
+      );
+      return true;
+    })()`);
+    await reloadPage(cdp);
+    view = await snapshot(cdp);
+    check(
+      '#15 旧记录没有天气时显示未记录',
+      view.rows.length === 2 && view.rows.every((row) => row.weatherText === '未记录' && row.weather === ''),
+      view.rows.map((row) => row.weatherText).join(',')
+    );
+    check('#15 旧记录合计不受影响', view.total === '22.34', view.total);
+    check(
+      '#15 旧记录分类统计不受影响',
+      sameStats(view.stats, { 餐饮: 1234, 交通: 1000 }),
+      JSON.stringify(statsMap(view.stats))
+    );
+    check(
+      '#15 旧记录缺天气不提示自动修复',
+      !view.bannerVisible && !view.bannerText.includes('自动修复'),
+      view.bannerVisible + '/' + view.bannerText
+    );
+    await selectWeatherFilter(cdp, '__unrecorded__');
+    view = await snapshot(cdp);
+    check('#15 旧记录全部归入未记录筛选', view.rows.length === 2, view.rows.length);
+    await selectWeatherFilter(cdp, '');
+
+    // 非法天气（含大小写错误）按未记录处理：不白屏、不提示修复、不改写存储
+    const invalidWeatherEntries = [
+      { id: 'bad-1', amount: 500, category: '餐饮', date: '2026-12-01', note: '', weather: 'Sunny' },
+      { id: 'bad-2', amount: 600, category: '餐饮', date: '2026-12-01', note: '', weather: 42 }
+    ];
+    await cdp.evaluate(`(() => {
+      localStorage.setItem(
+        window.LedgerCore.STORAGE_KEY,
+        ${JSON.stringify(JSON.stringify(invalidWeatherEntries))}
+      );
+      return true;
+    })()`);
+    await reloadPage(cdp);
+    view = await snapshot(cdp);
+    check(
+      '#15 非法天气按未记录处理且不白屏',
+      view.heading === '记账本' &&
+        view.rows.length === 2 &&
+        view.rows.every((row) => row.weatherText === '未记录'),
+      view.rows.map((row) => row.weatherText).join(',')
+    );
+    check(
+      '#15 非法天气不提示自动修复',
+      !view.bannerVisible && !view.bannerText.includes('自动修复'),
+      view.bannerText
+    );
+    const storedWeatherRaw = JSON.parse(view.stored);
+    const storedWeathers = (Array.isArray(storedWeatherRaw) ? storedWeatherRaw : storedWeatherRaw.entries).map(
+      (item) => item.weather
+    );
+    check(
+      '#15 非法天气不被改写',
+      storedWeathers[0] === 'Sunny' && storedWeathers[1] === 42,
+      JSON.stringify(storedWeathers)
+    );
+    check('#15 非法天气不影响合计', view.total === '11.00', view.total);
+    await selectWeatherFilter(cdp, '__unrecorded__');
+    view = await snapshot(cdp);
+    check('#15 非法天气归入未记录筛选', view.rows.length === 2, view.rows.length);
+    await selectWeatherFilter(cdp, '');
+    await reloadPage(cdp);
+    view = await snapshot(cdp);
+    check(
+      '#15 非法天气重复加载结果一致',
+      view.rows.length === 2 && view.rows.every((row) => row.weatherText === '未记录') && view.total === '11.00',
+      view.rows.length + '/' + view.total
+    );
+
+    // 420px 移动端天气可用
+    await cdp.send('Emulation.setDeviceMetricsOverride', {
+      width: 420,
+      height: 900,
+      deviceScaleFactor: 1,
+      mobile: true
+    });
+    await reloadPage(cdp);
+    await delay(100);
+    const mobileWeatherView = await cdp.evaluate(`(() => {
+      const formRect = document.getElementById('weather').getBoundingClientRect();
+      const filterRect = document.getElementById('filter-weather').getBoundingClientRect();
+      return {
+        formWidth: formRect.width,
+        formHeight: formRect.height,
+        filterWidth: filterRect.width,
+        filterHeight: filterRect.height,
+        weatherTexts: Array.from(document.querySelectorAll('#entry-list .entry-weather')).map(
+          (node) => node.textContent
+        ),
+        scrollWidth: document.documentElement.scrollWidth
+      };
+    })()`);
+    check(
+      '#15 420px 移动端天气表单与筛选可用',
+      mobileWeatherView.formWidth > 0 &&
+        mobileWeatherView.formHeight > 0 &&
+        mobileWeatherView.filterWidth > 0 &&
+        mobileWeatherView.filterHeight > 0 &&
+        mobileWeatherView.weatherTexts.length === 2,
+      JSON.stringify(mobileWeatherView)
+    );
+    check(
+      '#15 420px 移动端无横向溢出',
+      mobileWeatherView.scrollWidth <= 421,
+      mobileWeatherView.scrollWidth
+    );
+    await addEntry(cdp, '3.00', '餐饮', '移动端天气', '我', '', 'snow');
+    view = await snapshot(cdp);
+    check(
+      '#15 420px 移动端可选天气记账',
+      view.rows.length === 3 && view.rows.find((row) => row.amountCents === 300).weatherText === '❄️ 雪',
+      view.rows.map((row) => row.amountCents + ':' + row.weatherText).join(',')
+    );
+    await reloadPage(cdp);
+    view = await snapshot(cdp);
+    check(
+      '#15 移动端记录刷新后天气仍在',
+      view.rows.find((row) => row.amountCents === 300).weatherText === '❄️ 雪',
+      view.rows.map((row) => row.weatherText).join(',')
     );
     await cdp.send('Emulation.clearDeviceMetricsOverride');
 

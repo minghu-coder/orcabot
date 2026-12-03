@@ -1246,3 +1246,254 @@ test('#14 撤销删除连同心情一起恢复', () => {
   const loaded = Core.loadEntries(storage, { today: '2026-12-01' });
   assert.equal(loaded.entries[0].mood, 'impulsive');
 });
+
+test('#15 五种天气以内部值存取，允许值由清单派生，未选/缺失/非法值都按未记录处理', () => {
+  // 单一清单派生允许值：改清单即可，不需要同步第二份列表。
+  assert.deepEqual(
+    Core.WEATHERS.map((item) => item.value),
+    ['sunny', 'cloudy', 'overcast', 'rain', 'snow']
+  );
+  assert.deepEqual(Core.WEATHER_VALUES, Core.WEATHERS.map((item) => item.value));
+  assert.equal(new Set(Core.WEATHER_VALUES).size, Core.WEATHER_VALUES.length, '允许值不重复');
+
+  Core.WEATHER_VALUES.forEach((value) => {
+    assert.equal(Core.normalizeWeather(value), value);
+  });
+  assert.equal(Core.normalizeWeather(' sunny '), 'sunny', '首尾空白会被去掉');
+  assert.equal(Core.normalizeWeather(null), '');
+  assert.equal(Core.normalizeWeather(undefined), '');
+  assert.equal(Core.normalizeWeather(123), '');
+  assert.equal(Core.normalizeWeather('unknown'), '');
+  // 大小写错误属于非法值，按未记录处理。
+  assert.equal(Core.normalizeWeather('Sunny'), '');
+  assert.equal(Core.normalizeWeather('RAIN'), '');
+  assert.equal(Core.normalizeWeather(Core.WEATHER_FILTER_UNRECORDED), '');
+  assert.equal(
+    Core.WEATHER_VALUES.includes(Core.WEATHER_FILTER_UNRECORDED),
+    false,
+    '筛选值与天气内部值不冲突'
+  );
+  assert.equal(
+    Core.WEATHER_VALUES.some((value) => Core.MOOD_VALUES.includes(value)),
+    false,
+    '天气不混用心情的内部值'
+  );
+
+  assert.equal(Core.weatherLabel('sunny'), '☀️ 晴');
+  assert.equal(Core.weatherLabel('cloudy'), '⛅ 多云');
+  assert.equal(Core.weatherLabel('overcast'), '☁️ 阴');
+  assert.equal(Core.weatherLabel('rain'), '🌧️ 雨');
+  assert.equal(Core.weatherLabel('snow'), '❄️ 雪');
+  assert.equal(Core.weatherLabel(''), Core.UNRECORDED_WEATHER_LABEL);
+  assert.equal(Core.weatherLabel(undefined), '未记录');
+  assert.equal(Core.weatherLabel('Sunny'), '未记录');
+
+  const sunny = Core.validateDraft({ amount: '10', category: '餐饮', date: '2026-12-01', weather: 'sunny' });
+  assert.equal(sunny.ok, true);
+  assert.equal(sunny.value.weather, 'sunny');
+
+  // 不传天气、传空值、传非法值都不阻断提交，按未记录处理。
+  const omitted = Core.validateDraft({ amount: '10', category: '餐饮', date: '2026-12-01' });
+  assert.equal(omitted.ok, true);
+  assert.equal('weather' in omitted.value, false);
+  const blank = Core.validateDraft({ amount: '10', category: '餐饮', date: '2026-12-01', weather: '' });
+  assert.equal(blank.ok, true);
+  assert.equal('weather' in blank.value, false);
+  const illegal = Core.validateDraft({ amount: '10', category: '餐饮', date: '2026-12-01', weather: 'Sunny' });
+  assert.equal(illegal.ok, true);
+  assert.deepEqual(illegal.errors, {});
+  assert.equal('weather' in illegal.value, false);
+
+  // 持久化往返：五种天气都能读回，没选的那条保持没有 weather 字段。
+  const storage = makeStorage();
+  const entries = [
+    entry(1000, '餐饮', { id: 'a', weather: 'sunny' }),
+    entry(2000, '交通', { id: 'b', weather: 'cloudy' }),
+    entry(3000, '购物', { id: 'c', weather: 'overcast' }),
+    entry(4000, '住房', { id: 'd', weather: 'rain' }),
+    entry(5000, '娱乐', { id: 'e', weather: 'snow' }),
+    entry(6000, '其他', { id: 'f' })
+  ];
+  assert.equal(Core.saveEntries(storage, entries), true);
+  const loaded = Core.loadEntries(storage, { today: '2026-12-01' });
+  assert.equal(loaded.issue, null);
+  assert.deepEqual(loaded.entries, entries);
+  assert.deepEqual(
+    loaded.entries.map((item) => item.weather),
+    ['sunny', 'cloudy', 'overcast', 'rain', 'snow', undefined]
+  );
+  assert.equal('weather' in loaded.entries[5], false);
+});
+
+test('#15 旧数据没有天气：不补字段、不计修复、不改写，合计与分类统计不受影响', () => {
+  const raw = [
+    { id: 'old-1', amount: 1234, category: '餐饮', date: '2026-12-01', note: '旧记录' },
+    { id: 'new-1', amount: 1000, category: '交通', date: '2026-12-01', note: '新记录', weather: 'rain' }
+  ];
+  const sanitized = Core.sanitizeEntries(raw, { today: '2026-12-01' });
+  assert.equal(sanitized.repaired, 0, '缺天气不算字段缺失修复');
+  assert.equal(sanitized.dropped, 0);
+  assert.equal('weather' in sanitized.entries[0], false, '旧记录保持未记录');
+  assert.equal(sanitized.entries[1].weather, 'rain');
+
+  // 加载旧数据不产生修复提示，也不会改写存储。
+  const storage = makeStorage({ [Core.STORAGE_KEY]: JSON.stringify(raw) });
+  const before = storage.getItem(Core.STORAGE_KEY);
+  const loaded = Core.loadEntries(storage, { today: '2026-12-01' });
+  assert.equal(loaded.issue, null);
+  assert.equal(storage.getItem(Core.STORAGE_KEY), before, '读取时不改写原始数据');
+
+  // 非法天气（含大小写错误）同样按未记录：忽略、不计修复、可重复读取。
+  const invalidRaw = [
+    { id: 'x', amount: 100, category: '餐饮', date: '2026-12-01', note: '', weather: 'Sunny' },
+    { id: 'y', amount: 200, category: '餐饮', date: '2026-12-01', note: '', weather: 42 },
+    { id: 'z', amount: 300, category: '餐饮', date: '2026-12-01', note: '', weather: null }
+  ];
+  const invalid = Core.sanitizeEntries(invalidRaw, { today: '2026-12-01' });
+  assert.equal(invalid.repaired, 0, '非法天气不按修复处理');
+  assert.equal(invalid.entries.length, 3);
+  invalid.entries.forEach((item) => {
+    assert.equal('weather' in item, false);
+  });
+  const again = Core.sanitizeEntries(invalid.entries, { today: '2026-12-01' });
+  assert.deepEqual(again.entries, invalid.entries);
+  assert.equal(again.repaired, 0);
+
+  const total = Core.totalCents(invalid.entries);
+  assert.equal(total, 600);
+  const summary = Core.summarizeByCategory(invalid.entries);
+  assert.equal(summary.total, total);
+  assert.deepEqual(
+    summary.rows.map((row) => [row.category, row.amount, row.count]),
+    [['餐饮', 600, 3]]
+  );
+});
+
+test('#15 按天气筛选：全部、单个天气、未记录、未知值', () => {
+  const entries = [
+    entry(100, '餐饮', { id: 'sunny-1', weather: 'sunny' }),
+    entry(200, '餐饮', { id: 'rain-1', weather: 'rain' }),
+    entry(300, '交通', { id: 'none-1' }),
+    entry(400, '交通', { id: 'bad-1', weather: 'Sunny' })
+  ];
+
+  assert.deepEqual(
+    Core.filterEntriesByWeather(entries, '').map((item) => item.id),
+    ['sunny-1', 'rain-1', 'none-1', 'bad-1']
+  );
+  assert.deepEqual(
+    Core.filterEntriesByWeather(entries, 'sunny').map((item) => item.id),
+    ['sunny-1']
+  );
+  assert.deepEqual(
+    Core.filterEntriesByWeather(entries, 'rain').map((item) => item.id),
+    ['rain-1']
+  );
+  assert.deepEqual(Core.filterEntriesByWeather(entries, 'snow'), []);
+  assert.deepEqual(
+    Core.filterEntriesByWeather(entries, Core.WEATHER_FILTER_UNRECORDED).map((item) => item.id),
+    ['none-1', 'bad-1'],
+    '缺失与非法值都算未记录'
+  );
+  assert.deepEqual(Core.filterEntriesByWeather(entries, 'unknown'), [], '未知筛选值不匹配任何记录');
+  assert.deepEqual(Core.filterEntriesByWeather(entries, 'Sunny'), [], '大小写错误的筛选值不匹配任何记录');
+  assert.equal(entries.length, 4, '原数组不被修改');
+});
+
+test('#15 四滤镜组合：分类 × 记账人 × 心情 × 天气按 AND 生效', () => {
+  const entries = [
+    entry(1000, '餐饮', { id: 'a', bookkeeper: '我', mood: 'happy', weather: 'sunny' }),
+    entry(2000, '餐饮', { id: 'b', bookkeeper: '小明', mood: 'happy', weather: 'sunny' }),
+    entry(3000, '交通', { id: 'c', bookkeeper: '我', mood: 'happy', weather: 'rain' }),
+    entry(4000, '餐饮', { id: 'd', bookkeeper: '我', mood: 'calm', weather: 'sunny' }),
+    entry(5000, '餐饮', { id: 'e', bookkeeper: '我' }),
+    entry(6000, '餐饮', { id: 'f', bookkeeper: '我', mood: 'happy', weather: 'Sunny' })
+  ];
+  const ids = (filters) => Core.filterEntries(entries, filters).map((item) => item.id);
+
+  assert.deepEqual(ids({}), ['a', 'b', 'c', 'd', 'e', 'f']);
+  assert.deepEqual(ids({ weather: 'sunny' }), ['a', 'b', 'd']);
+  assert.deepEqual(ids({ weather: Core.WEATHER_FILTER_UNRECORDED }), ['e', 'f']);
+  assert.deepEqual(ids({ category: '餐饮', weather: 'sunny' }), ['a', 'b', 'd']);
+  assert.deepEqual(ids({ bookkeeper: '我', mood: 'happy', weather: 'sunny' }), ['a']);
+  assert.deepEqual(ids({ category: '餐饮', bookkeeper: '我', mood: 'calm', weather: 'sunny' }), ['d']);
+  assert.deepEqual(
+    ids({ category: '餐饮', bookkeeper: '小明', mood: 'happy', weather: 'rain' }),
+    [],
+    '四滤镜无交集时为空'
+  );
+  assert.deepEqual(
+    ids({ category: '餐饮', mood: 'happy', weather: Core.WEATHER_FILTER_UNRECORDED }),
+    ['f']
+  );
+  assert.deepEqual(ids({ mood: 'happy', bookkeeper: '我', weather: 'sunny', category: '餐饮' }), ['a']);
+  assert.deepEqual(
+    ids({ weather: 'sunny', mood: 'happy', bookkeeper: '我', category: '餐饮' }),
+    ids({ category: '餐饮', bookkeeper: '我', mood: 'happy', weather: 'sunny' }),
+    '筛选顺序不影响结果'
+  );
+  assert.deepEqual(ids({ category: '餐饮', weather: 'unknown' }), [], '未知天气筛选值不匹配');
+  assert.equal(entries.length, 6);
+  assert.deepEqual(
+    entries.map((item) => item.id),
+    ['a', 'b', 'c', 'd', 'e', 'f'],
+    '原数组不被修改'
+  );
+});
+
+test('#15 天气不参与合计与分类统计', () => {
+  const withWeathers = [
+    entry(1000, '餐饮', { id: 'a', weather: 'sunny' }),
+    entry(2000, '交通', { id: 'b', weather: 'rain' }),
+    entry(3000, '餐饮', { id: 'c' })
+  ];
+  const withoutWeathers = withWeathers.map((item) => {
+    const copy = Object.assign({}, item);
+    delete copy.weather;
+    return copy;
+  });
+
+  assert.equal(Core.totalCents(withWeathers), 6000);
+  assert.equal(Core.totalCents(withWeathers), Core.totalCents(withoutWeathers));
+  assert.deepEqual(Core.summarizeByCategory(withWeathers), Core.summarizeByCategory(withoutWeathers));
+  assert.deepEqual(
+    Core.summarizeByCategory(withWeathers).rows.map((row) => [row.category, row.amount, row.count]),
+    [
+      ['餐饮', 4000, 2],
+      ['交通', 2000, 1]
+    ]
+  );
+});
+
+test('#15 撤销删除连同天气一起恢复', () => {
+  const entries = [
+    entry(1000, '餐饮', { id: 'a', weather: 'snow', mood: 'happy' }),
+    entry(2000, '交通', { id: 'b' })
+  ];
+  const removed = Core.removeEntryById(entries, 'a');
+  assert.equal(removed.removed.weather, 'snow');
+
+  const restored = Core.insertEntryAt(removed.entries, removed.removed, removed.index);
+  assert.deepEqual(
+    restored.map((item) => item.id),
+    ['a', 'b']
+  );
+  assert.equal(restored[0].weather, 'snow');
+  assert.equal(restored[0].mood, 'happy');
+
+  // 撤销时按当前分类/记账人归一化不会丢掉天气。
+  const normalized = Core.normalizeEntryBookkeeper(
+    Core.normalizeEntryCategory(removed.removed, {
+      categories: ['餐饮', '交通'],
+      defaultCategory: '餐饮'
+    }),
+    { bookkeepers: ['我', '小明'], defaultBookkeeper: '我' }
+  );
+  assert.equal(normalized.weather, 'snow');
+  assert.equal(normalized.amount, 1000);
+
+  const storage = makeStorage();
+  assert.equal(Core.saveEntries(storage, restored), true);
+  const loaded = Core.loadEntries(storage, { today: '2026-12-01' });
+  assert.equal(loaded.entries[0].weather, 'snow');
+});
