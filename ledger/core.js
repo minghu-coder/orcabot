@@ -59,6 +59,25 @@
   // 明细筛选里「未记录」的选项值；与心情内部值（happy 等）不会冲突。
   var MOOD_FILTER_UNRECORDED = '__unrecorded__';
 
+  // 天气与心情同构：每笔记录的可选标签，固定五项，存内部稳定值。
+  // 允许值只从 WEATHERS 派生，避免两份并列清单日后改一处漏一处。
+  var WEATHERS = Object.freeze([
+    Object.freeze({ value: 'sunny', emoji: '☀️', label: '晴' }),
+    Object.freeze({ value: 'cloudy', emoji: '⛅', label: '多云' }),
+    Object.freeze({ value: 'overcast', emoji: '☁️', label: '阴' }),
+    Object.freeze({ value: 'rain', emoji: '🌧️', label: '雨' }),
+    Object.freeze({ value: 'snow', emoji: '❄️', label: '雪' })
+  ]);
+  var WEATHER_VALUES = Object.freeze(
+    WEATHERS.map(function (weather) {
+      return weather.value;
+    })
+  );
+  // 没有天气的旧记录（以及没有选择天气的新记录）统一展示为「未记录」。
+  var UNRECORDED_WEATHER_LABEL = '未记录';
+  // 明细筛选里「未记录」的选项值；与天气内部值（sunny 等）不会冲突。
+  var WEATHER_FILTER_UNRECORDED = '__unrecorded__';
+
   // 单笔金额上限：9,999,999,999.99 元。防止异常输入撑爆安全整数。
   var MAX_AMOUNT_CENTS = 999999999999;
   var MAX_NOTE_LENGTH = 80;
@@ -1075,12 +1094,68 @@
   }
 
   /**
-   * 明细筛选：分类 × 记账人 × 心情同时生效（AND 关系，判断顺序不影响结果）。
+   * 把任意来源的天气值规范化为内部值；缺失、非法值一律返回空字符串（未记录）。
+   * 大小写不匹配（如 "Sunny"）同样视为非法。
+   * @param {*} raw
+   * @returns {string} sunny | cloudy | overcast | rain | snow | ''
+   */
+  function normalizeWeather(raw) {
+    if (typeof raw !== 'string') {
+      return '';
+    }
+    var value = raw.trim();
+    return WEATHER_VALUES.indexOf(value) >= 0 ? value : '';
+  }
+
+  /**
+   * 天气的展示文案：合法内部值返回「☀️ 晴」等，否则返回「未记录」。
+   * @param {*} raw
+   * @returns {string}
+   */
+  function weatherLabel(raw) {
+    var value = normalizeWeather(raw);
+    for (var i = 0; i < WEATHERS.length; i++) {
+      if (WEATHERS[i].value === value) {
+        return WEATHERS[i].emoji + ' ' + WEATHERS[i].label;
+      }
+    }
+    return UNRECORDED_WEATHER_LABEL;
+  }
+
+  /**
+   * 按天气筛选记录（纯函数，不修改入参）。
+   * @param {Array} entries
+   * @param {string} filter 空字符串表示全部；WEATHER_FILTER_UNRECORDED 表示未记录。
+   * @returns {Array}
+   */
+  function filterEntriesByWeather(entries, filter) {
+    var list = Array.isArray(entries) ? entries : [];
+    if (filter === undefined || filter === null || filter === '') {
+      return list.slice();
+    }
+    if (filter === WEATHER_FILTER_UNRECORDED) {
+      return list.filter(function (entry) {
+        return !entry || normalizeWeather(entry.weather) === '';
+      });
+    }
+    var value = normalizeWeather(filter);
+    if (value === '') {
+      // 未知的筛选值不匹配任何记录，避免把非法值当成「全部」。
+      return [];
+    }
+    return list.filter(function (entry) {
+      return !!entry && normalizeWeather(entry.weather) === value;
+    });
+  }
+
+  /**
+   * 明细筛选：分类 × 记账人 × 心情 × 天气同时生效（AND 关系，判断顺序不影响结果）。
    * 每个筛选值为空字符串时表示不限制。
    * @param {Array} entries
-   * @param {{category?: string, bookkeeper?: string, mood?: string}} [filters]
+   * @param {{category?: string, bookkeeper?: string, mood?: string, weather?: string}} [filters]
    *        分类为名称；记账人为名称或 BOOKKEEPER_FILTER_UNASSIGNED；
-   *        心情为内部值或 MOOD_FILTER_UNRECORDED。
+   *        心情为内部值或 MOOD_FILTER_UNRECORDED；
+   *        天气为内部值或 WEATHER_FILTER_UNRECORDED。
    * @returns {Array}
    */
   function filterEntries(entries, filters) {
@@ -1092,6 +1167,9 @@
     var mood = typeof opts.mood === 'string' ? opts.mood : '';
     var moodValue = normalizeMood(mood);
     var wantUnrecordedMood = mood === MOOD_FILTER_UNRECORDED;
+    var weather = typeof opts.weather === 'string' ? opts.weather : '';
+    var weatherValue = normalizeWeather(weather);
+    var wantUnrecordedWeather = weather === WEATHER_FILTER_UNRECORDED;
 
     return list.filter(function (entry) {
       if (!entry) {
@@ -1116,6 +1194,16 @@
             return false;
           }
         } else if (moodValue === '' || entryMood !== moodValue) {
+          return false;
+        }
+      }
+      if (weather !== '') {
+        var entryWeather = normalizeWeather(entry.weather);
+        if (wantUnrecordedWeather) {
+          if (entryWeather !== '') {
+            return false;
+          }
+        } else if (weatherValue === '' || entryWeather !== weatherValue) {
           return false;
         }
       }
@@ -1276,6 +1364,9 @@
       // 旧记录没有心情是正常的，既不算「自动修复」也不改写，避免刷新时反复动数据。
       var mood = normalizeMood(item.mood);
 
+      // 天气同理：缺失、非法值按「未记录」，不补字段、不计修复。
+      var weather = normalizeWeather(item.weather);
+
       if (repaired) {
         result.repaired += 1;
       }
@@ -1291,6 +1382,9 @@
       }
       if (mood !== '') {
         entry.mood = mood;
+      }
+      if (weather !== '') {
+        entry.weather = weather;
       }
       result.entries.push(entry);
     }
@@ -1372,13 +1466,13 @@
   /**
    * 校验表单草稿。
    * @param {{amount?: *, category?: string, date?: string, note?: string,
-   *          bookkeeper?: string, mood?: string}} draft
+   *          bookkeeper?: string, mood?: string, weather?: string}} draft
    * @param {Array|{categories?: Array, defaultCategory?: string,
    *          bookkeepers?: Array, defaultBookkeeper?: string}} [options]
    *        分类与记账人列表；缺省时使用默认值。
    * @returns {{ok: boolean, errors: Object, value: null|{amount:number,
    *            category:string, date:string, note:string, bookkeeper?:string,
-   *            mood?:string}}}
+   *            mood?:string, weather?:string}}}
    */
   function validateDraft(draft, options) {
     var data = draft || {};
@@ -1433,6 +1527,9 @@
     // 心情完全可选：缺失或非法值都按「未记录」处理，不阻断提交。
     var mood = normalizeMood(data.mood);
 
+    // 天气同样可选，缺失或非法值按「未记录」处理，不阻断提交。
+    var weather = normalizeWeather(data.weather);
+
     var ok = Object.keys(errors).length === 0;
     var value = null;
     if (ok) {
@@ -1443,6 +1540,9 @@
       }
       if (mood !== '') {
         value.mood = mood;
+      }
+      if (weather !== '') {
+        value.weather = weather;
       }
     }
     return {
@@ -1575,6 +1675,10 @@
     MOOD_VALUES: MOOD_VALUES,
     UNRECORDED_MOOD_LABEL: UNRECORDED_MOOD_LABEL,
     MOOD_FILTER_UNRECORDED: MOOD_FILTER_UNRECORDED,
+    WEATHERS: WEATHERS,
+    WEATHER_VALUES: WEATHER_VALUES,
+    UNRECORDED_WEATHER_LABEL: UNRECORDED_WEATHER_LABEL,
+    WEATHER_FILTER_UNRECORDED: WEATHER_FILTER_UNRECORDED,
     MAX_AMOUNT_CENTS: MAX_AMOUNT_CENTS,
     MAX_NOTE_LENGTH: MAX_NOTE_LENGTH,
     normalizeCategoryName: normalizeCategoryName,
@@ -1611,6 +1715,9 @@
     normalizeMood: normalizeMood,
     moodLabel: moodLabel,
     filterEntriesByMood: filterEntriesByMood,
+    normalizeWeather: normalizeWeather,
+    weatherLabel: weatherLabel,
+    filterEntriesByWeather: filterEntriesByWeather,
     filterEntries: filterEntries,
     formatCents: formatCents,
     parseAmountToCents: parseAmountToCents,

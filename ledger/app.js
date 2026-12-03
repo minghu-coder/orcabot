@@ -62,6 +62,7 @@
     bookkeeper: document.getElementById('bookkeeper'),
     bookkeeperFieldError: document.getElementById('bookkeeper-field-error'),
     mood: document.getElementById('mood'),
+    weather: document.getElementById('weather'),
     date: document.getElementById('date'),
     dateError: document.getElementById('date-error'),
     note: document.getElementById('note'),
@@ -82,6 +83,7 @@
     filterCategory: document.getElementById('filter-category'),
     filterBookkeeper: document.getElementById('filter-bookkeeper'),
     filterMood: document.getElementById('filter-mood'),
+    filterWeather: document.getElementById('filter-weather'),
     settingsOpen: document.getElementById('settings-open'),
     settingsBackdrop: document.getElementById('settings-backdrop'),
     settingsClose: document.getElementById('settings-close'),
@@ -111,6 +113,7 @@
     filter: '',
     filterBookkeeper: '',
     filterMood: '',
+    filterWeather: '',
     editingCategory: null,
     editingBookkeeper: null,
     settingsTab: 'categories',
@@ -830,13 +833,72 @@
     elements.filterMood.value = state.filterMood;
   }
 
+  /**
+   * 重建表单天气下拉。选项固定，「未记录」用空值表示。
+   * @param {string} [preferred] 期望选中的内部值
+   * @returns {string} 实际选中的内部值，空字符串表示未记录
+   */
+  function renderWeatherSelect(preferred) {
+    var wanted = typeof preferred === 'string' ? preferred : elements.weather.value;
+    var selected = Core.normalizeWeather(wanted);
+    var fragment = document.createDocumentFragment();
+    var none = document.createElement('option');
+    none.value = '';
+    none.textContent = Core.UNRECORDED_WEATHER_LABEL;
+    fragment.appendChild(none);
+    Core.WEATHERS.forEach(function (weather) {
+      var option = document.createElement('option');
+      option.value = weather.value;
+      option.textContent = weather.emoji + ' ' + weather.label;
+      fragment.appendChild(option);
+    });
+    elements.weather.textContent = '';
+    elements.weather.appendChild(fragment);
+    elements.weather.value = selected;
+    return selected;
+  }
+
+  /**
+   * 重建明细的天气筛选下拉：全部 / 未记录 / 五种天气。
+   * @param {string} [preferred]
+   * @returns {string} 当前筛选值，空字符串表示全部
+   */
+  function renderWeatherFilterOptions(preferred) {
+    var wanted = typeof preferred === 'string' ? preferred : state.filterWeather;
+    var valid =
+      wanted === '' ||
+      wanted === Core.WEATHER_FILTER_UNRECORDED ||
+      Core.normalizeWeather(wanted) !== '';
+    state.filterWeather = valid ? wanted : '';
+
+    var fragment = document.createDocumentFragment();
+    var all = document.createElement('option');
+    all.value = '';
+    all.textContent = '全部天气';
+    fragment.appendChild(all);
+    var unrecorded = document.createElement('option');
+    unrecorded.value = Core.WEATHER_FILTER_UNRECORDED;
+    unrecorded.textContent = Core.UNRECORDED_WEATHER_LABEL;
+    fragment.appendChild(unrecorded);
+    Core.WEATHERS.forEach(function (weather) {
+      var option = document.createElement('option');
+      option.value = weather.value;
+      option.textContent = weather.emoji + ' ' + weather.label;
+      fragment.appendChild(option);
+    });
+    elements.filterWeather.textContent = '';
+    elements.filterWeather.appendChild(fragment);
+    elements.filterWeather.value = state.filterWeather;
+  }
+
   function renderList() {
     var fragment = document.createDocumentFragment();
     elements.list.textContent = '';
     var visible = Core.filterEntries(state.entries, {
       category: state.filter,
       bookkeeper: state.filterBookkeeper,
-      mood: state.filterMood
+      mood: state.filterMood,
+      weather: state.filterWeather
     });
 
     visible.forEach(function (entry) {
@@ -846,6 +908,7 @@
       item.dataset.amount = String(entry.amount);
       item.dataset.bookkeeper = entry.bookkeeper || '';
       item.dataset.mood = entry.mood || '';
+      item.dataset.weather = entry.weather || '';
 
       var dot = el('span', 'cat-dot cat-' + categorySlug(entry.category));
 
@@ -858,6 +921,7 @@
       meta.appendChild(el('span', 'entry-date', entry.date));
       meta.appendChild(el('span', 'entry-bookkeeper', entry.bookkeeper ? '记账人 ' + entry.bookkeeper : UNASSIGNED_LABEL));
       meta.appendChild(el('span', 'entry-mood', Core.moodLabel(entry.mood)));
+      meta.appendChild(el('span', 'entry-weather', Core.weatherLabel(entry.weather)));
       meta.appendChild(el('span', 'entry-note', entry.note || '无备注'));
 
       body.appendChild(line);
@@ -881,7 +945,7 @@
     });
 
     elements.list.appendChild(fragment);
-    var activeFilters = [state.filter, state.filterBookkeeper, state.filterMood].filter(Boolean);
+    var activeFilters = [state.filter, state.filterBookkeeper, state.filterMood, state.filterWeather].filter(Boolean);
     var filterActive = activeFilters.length > 0;
     if (activeFilters.length > 1) {
       elements.listEmpty.textContent = '当前筛选下还没有记录。';
@@ -895,6 +959,8 @@
       elements.listEmpty.textContent = '「' + bookkeeperFilterLabel + '」下还没有记录。';
     } else if (state.filterMood) {
       elements.listEmpty.textContent = '「' + Core.moodLabel(state.filterMood) + '」下还没有记录。';
+    } else if (state.filterWeather) {
+      elements.listEmpty.textContent = '「' + Core.weatherLabel(state.filterWeather) + '」下还没有记录。';
     } else {
       elements.listEmpty.textContent = '还没有记录，先记一笔吧。';
     }
@@ -1013,6 +1079,7 @@
         category: elements.category.value,
         bookkeeper: elements.bookkeeper.value,
         mood: elements.mood.value,
+        weather: elements.weather.value,
         date: elements.date.value,
         note: elements.note.value
       },
@@ -1066,6 +1133,9 @@
     if (validation.value.mood) {
       entry.mood = validation.value.mood;
     }
+    if (validation.value.weather) {
+      entry.weather = validation.value.weather;
+    }
 
     state.entries.unshift(entry);
     persist();
@@ -1074,6 +1144,7 @@
     elements.amount.value = '';
     elements.note.value = '';
     elements.mood.value = '';
+    elements.weather.value = '';
     clearFieldErrors();
     elements.amount.focus();
     showToast('已记一笔 ' + entry.category + ' ¥' + Core.formatCents(entry.amount), null);
@@ -1227,6 +1298,8 @@
     renderBookkeeperFilterOptions('');
     renderMoodSelect('');
     renderMoodFilterOptions('');
+    renderWeatherSelect('');
+    renderWeatherFilterOptions('');
 
     elements.form.addEventListener('submit', handleSubmit);
     elements.amount.addEventListener('input', function () {
@@ -1303,6 +1376,16 @@
         Core.normalizeMood(value) !== '';
       state.filterMood = valid ? value : '';
       elements.filterMood.value = state.filterMood;
+      renderList();
+    });
+    elements.filterWeather.addEventListener('change', function () {
+      var value = elements.filterWeather.value;
+      var valid =
+        value === '' ||
+        value === Core.WEATHER_FILTER_UNRECORDED ||
+        Core.normalizeWeather(value) !== '';
+      state.filterWeather = valid ? value : '';
+      elements.filterWeather.value = state.filterWeather;
       renderList();
     });
 
