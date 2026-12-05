@@ -287,7 +287,8 @@ const SNAPSHOT_EXPRESSION = `(() => {
       bookkeeper: node.dataset.bookkeeper || '',
       mood: node.dataset.mood || '',
       weather: node.dataset.weather || '',
-      place: node.dataset.place || ''
+      place: node.dataset.place || '',
+      avatar: node.dataset.bookkeeperAvatar || ''
     })),
     stats: Array.from(document.querySelectorAll('#stats .stat')).map((node) => ({
       category: node.dataset.category,
@@ -322,6 +323,7 @@ const SNAPSHOT_EXPRESSION = `(() => {
     settingsBookkeepers: Array.from(document.querySelectorAll('#bookkeeper-list .bookkeeper-row')).map((row) => ({
       name: row.dataset.bookkeeper,
       usage: text(row.querySelector('.category-usage')),
+      avatar: row.querySelector('.avatar-select') ? row.querySelector('.avatar-select').value : '',
       editing: !!row.querySelector('.rename-input'),
       error: row.querySelector('.category-row-error') && !row.querySelector('.category-row-error').hidden
         ? row.querySelector('.category-row-error').textContent
@@ -441,6 +443,19 @@ class Context {
     }
     await this.cdp.evaluate(`(() => {
       const select = document.getElementById(${json(id)});
+      select.value = ${json(String(value))};
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+      return select.value;
+    })()`);
+  }
+
+  async selectAvatar(name, value) {
+    await this.cdp.evaluate(`(() => {
+      const row = Array.from(document.querySelectorAll('#bookkeeper-list .bookkeeper-row'))
+        .find((node) => node.dataset.bookkeeper === ${json(name)});
+      if (!row) throw new Error('未找到记账人行：' + ${json(name)});
+      const select = row.querySelector('.avatar-select');
+      if (!select) throw new Error('未找到头像选择框：' + ${json(name)});
       select.value = ${json(String(value))};
       select.dispatchEvent(new Event('change', { bubbles: true }));
       return select.value;
