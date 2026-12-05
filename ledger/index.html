@@ -7,6 +7,23 @@
 <meta name="theme-color" content="#0a0d12">
 <title>记账本</title>
 <link rel="stylesheet" href="styles.css">
+<script>
+  // 首屏先应用已保存的皮肤，避免先按默认皮肤绘制再切换。
+  // 存储键与 core.js 的 SKIN_STORAGE_KEY 保持一致；数据异常时保持默认皮肤。
+  (function () {
+    try {
+      var raw = window.localStorage.getItem('orcabot.ledger.skin.v1');
+      if (!raw) return;
+      var data = JSON.parse(raw);
+      if (!data || data.version !== 1 || typeof data.skin !== 'string') return;
+      var skin = data.skin.trim();
+      if (!/^[a-z][a-z-]{0,23}$/.test(skin)) return;
+      document.documentElement.dataset.skin = skin;
+    } catch (error) {
+      // 本地存储不可用或数据损坏时，继续使用默认皮肤。
+    }
+  })();
+</script>
 </head>
 <body>
 <div class="app">
@@ -208,6 +225,13 @@
         role="tab"
         aria-selected="false"
         aria-controls="bookkeeper-panel">记账人</button>
+      <button
+        class="settings-tab"
+        id="tab-skins"
+        type="button"
+        role="tab"
+        aria-selected="false"
+        aria-controls="skin-panel">皮肤</button>
     </div>
 
     <div id="category-panel" role="tabpanel" aria-labelledby="tab-categories">
@@ -244,6 +268,11 @@
       </form>
 
       <ul class="category-list bookkeeper-list" id="bookkeeper-list"></ul>
+    </div>
+
+    <div id="skin-panel" role="tabpanel" aria-labelledby="tab-skins" hidden>
+      <!-- 皮肤卡片由 app.js 依据 Core.SKINS 生成，避免与核心清单重复维护。 -->
+      <div class="skin-grid" id="skin-list" role="group" aria-label="皮肤列表"></div>
     </div>
   </section>
 </div>
