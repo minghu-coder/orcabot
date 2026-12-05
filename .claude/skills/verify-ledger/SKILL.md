@@ -64,8 +64,9 @@ journey 是普通 ES module，导出 `async function run(ctx)`。内置的 `add-
 
 每次运行生成 `.verify/ledger/<ISO 时间戳>/`（项目根下）：
 
-- `result.json`：journey 名、状态、每条 `expect` 的 PASS/FAIL 与 detail、控制台错误。
+- `result.json`：journey 名、状态、每条 `expect` 的 PASS/FAIL 与 detail、`screenshots` 列表、控制台错误。
 - `<name>.png`：`ctx.screenshot()` 抓的页面截图。
+- `final.png`：运行结束时自动抓的最后一帧，journey 失败或抛错时也会留下，用来证明当时页面停在哪。
 
 证明标准：
 

@@ -362,6 +362,7 @@ class Context {
     this.evidenceDir = evidenceDir;
     this.checks = [];
     this.consoleErrors = [];
+    this.screenshots = [];
     this.startedAt = new Date().toISOString();
   }
 
@@ -546,6 +547,7 @@ class Context {
     const result = await this.cdp.send('Page.captureScreenshot', { format: 'png' });
     const file = join(this.evidenceDir, name + '.png');
     writeFileSync(file, Buffer.from(result.data, 'base64'));
+    this.screenshots.push(name + '.png');
     return file;
   }
 
@@ -560,6 +562,7 @@ class Context {
       checks: this.checks,
       passed: this.checks.length - failed.length,
       failed: failed.length,
+      screenshots: this.screenshots,
       consoleErrors: this.consoleErrors
     };
   }
@@ -671,6 +674,14 @@ async function runJourney(name) {
     failure = error;
     console.error('ERROR  ' + (error && error.stack ? error.stack : error));
   } finally {
+    // 无论 journey 通过、失败还是抛错，都留下最后一帧截图。
+    if (ctx && cdp) {
+      try {
+        await ctx.screenshot('final');
+      } catch (error) {
+        console.error('ERROR  最终截图失败：' + (error && error.message ? error.message : error));
+      }
+    }
     const result = ctx
       ? ctx.result(status, failure)
       : {
@@ -680,6 +691,7 @@ async function runJourney(name) {
           checks: [],
           passed: 0,
           failed: 0,
+          screenshots: [],
           consoleErrors: browser ? browser.consoleErrors : []
         };
     writeFileSync(join(evidenceDir, 'result.json'), JSON.stringify(result, null, 2));

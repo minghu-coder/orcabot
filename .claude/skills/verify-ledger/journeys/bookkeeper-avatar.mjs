@@ -29,6 +29,7 @@ export async function run(ctx) {
   view = await ctx.snapshot();
   row = view.settingsBookkeepers.find((item) => item.name === '小明');
   ctx.expect('设置里可把头像切到熊猫', !!row && row.avatar === 'panda', row ? row.avatar : 'missing');
+  await ctx.screenshot('settings-avatar');
   await ctx.closeSettings();
 
   view = await ctx.snapshot();
@@ -46,6 +47,7 @@ export async function run(ctx) {
     })(),
     view.storedBookkeepers
   );
+  await ctx.screenshot('entries-avatar');
 
   await ctx.reload();
   view = await ctx.snapshot();
@@ -82,6 +84,4 @@ export async function run(ctx) {
     })(),
     view.storedBookkeepers
   );
-
-  await ctx.screenshot('bookkeeper-avatar');
 }
