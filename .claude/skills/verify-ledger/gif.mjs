@@ -20,9 +20,6 @@ function paeth(left, up, upLeft) {
   return upLeft;
 }
 
-/**
- * 解码 8 位、非隔行、RGB(2)/RGBA(6) 的 PNG，返回 { width, height, data }，data 为 RGBA。
- */
 function decodePng(buffer) {
   if (!Buffer.isBuffer(buffer)) {
     throw new Error('PNG 输入必须是 Buffer');
@@ -128,7 +125,6 @@ function decodePng(buffer) {
       out[dst] = line[src];
       out[dst + 1] = line[src + 1];
       out[dst + 2] = line[src + 2];
-      // Chrome 截图本身不透明；透明像素按不透明处理。
       out[dst + 3] = channels === 4 ? line[src + 3] : 255;
     }
     prev.set(line);
@@ -137,9 +133,6 @@ function decodePng(buffer) {
   return { width, height, data: out };
 }
 
-/**
- * box averaging 缩放到 round(width*scale) x round(height*scale)，返回 RGB buffer。
- */
 function downscale(rgba, width, height, scale) {
   const targetWidth = Math.max(1, Math.round(width * scale));
   const targetHeight = Math.max(1, Math.round(height * scale));
@@ -175,16 +168,11 @@ function downscale(rgba, width, height, scale) {
   return { width: targetWidth, height: targetHeight, data: out };
 }
 
-/**
- * 3-3-2 调色板量化：索引 = (r>>5)<<5 | (g>>5)<<2 | (b>>6)。
- * 按 4x4 Bayer 加偏移，降低暗色渐变的条带。
- */
 function quantize(rgb, width, height) {
   const indices = Buffer.alloc(width * height);
   let source = 0;
   for (let y = 0; y < height; y += 1) {
     for (let x = 0; x < width; x += 1) {
-      // Bayer 阈值映射到 [-0.5, 0.5) 个量化步长；红/绿步长 32，蓝步长 64。
       const threshold = (BAYER_4X4[((y & 3) << 2) | (x & 3)] + 0.5) / 16 - 0.5;
       const r = clampByte(rgb[source] + threshold * 32);
       const g = clampByte(rgb[source + 1] + threshold * 32);
