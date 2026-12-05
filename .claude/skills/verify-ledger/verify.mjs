@@ -17,6 +17,8 @@ import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
+import { pngFramesToGif } from './gif.mjs';
+
 const skillDir = dirname(fileURLToPath(import.meta.url));
 // .claude/skills/verify-ledger -> 项目根
 const projectRoot = resolve(skillDir, '..', '..', '..');
@@ -287,7 +289,8 @@ const SNAPSHOT_EXPRESSION = `(() => {
       bookkeeper: node.dataset.bookkeeper || '',
       mood: node.dataset.mood || '',
       weather: node.dataset.weather || '',
-      place: node.dataset.place || ''
+      place: node.dataset.place || '',
+      avatar: node.dataset.bookkeeperAvatar || ''
     })),
     stats: Array.from(document.querySelectorAll('#stats .stat')).map((node) => ({
       category: node.dataset.category,
@@ -322,6 +325,7 @@ const SNAPSHOT_EXPRESSION = `(() => {
     settingsBookkeepers: Array.from(document.querySelectorAll('#bookkeeper-list .bookkeeper-row')).map((row) => ({
       name: row.dataset.bookkeeper,
       usage: text(row.querySelector('.category-usage')),
+      avatar: row.querySelector('.avatar-select') ? row.querySelector('.avatar-select').value : '',
       editing: !!row.querySelector('.rename-input'),
       error: row.querySelector('.category-row-error') && !row.querySelector('.category-row-error').hidden
         ? row.querySelector('.category-row-error').textContent
@@ -360,6 +364,9 @@ class Context {
     this.evidenceDir = evidenceDir;
     this.checks = [];
     this.consoleErrors = [];
+    this.screenshots = [];
+    this.frames = [];
+    this.gifs = [];
     this.startedAt = new Date().toISOString();
   }
 
@@ -441,6 +448,19 @@ class Context {
     }
     await this.cdp.evaluate(`(() => {
       const select = document.getElementById(${json(id)});
+      select.value = ${json(String(value))};
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+      return select.value;
+    })()`);
+  }
+
+  async selectAvatar(name, value) {
+    await this.cdp.evaluate(`(() => {
+      const row = Array.from(document.querySelectorAll('#bookkeeper-list .bookkeeper-row'))
+        .find((node) => node.dataset.bookkeeper === ${json(name)});
+      if (!row) throw new Error('未找到记账人行：' + ${json(name)});
+      const select = row.querySelector('.avatar-select');
+      if (!select) throw new Error('未找到头像选择框：' + ${json(name)});
       select.value = ${json(String(value))};
       select.dispatchEvent(new Event('change', { bubbles: true }));
       return select.value;
@@ -531,6 +551,29 @@ class Context {
     const result = await this.cdp.send('Page.captureScreenshot', { format: 'png' });
     const file = join(this.evidenceDir, name + '.png');
     writeFileSync(file, Buffer.from(result.data, 'base64'));
+    this.screenshots.push(name + '.png');
+    return file;
+  }
+
+  async frame() {
+    const result = await this.cdp.send('Page.captureScreenshot', { format: 'png' });
+    const framesDir = join(this.evidenceDir, 'frames');
+    mkdirSync(framesDir, { recursive: true });
+    const file = join(framesDir, 'frame-' + String(this.frames.length).padStart(3, '0') + '.png');
+    const buffer = Buffer.from(result.data, 'base64');
+    writeFileSync(file, buffer);
+    this.frames.push(buffer);
+    return file;
+  }
+
+  async gif(name = 'demo', options = {}) {
+    if (this.frames.length < 2) {
+      throw new Error('生成 GIF 至少需要两帧，当前只有 ' + this.frames.length + ' 帧');
+    }
+    const file = join(this.evidenceDir, name + '.gif');
+    pngFramesToGif(this.frames, file, options);
+    this.gifs.push(name + '.gif');
+    console.log('GIF     ' + file + '  (' + this.frames.length + ' 帧)');
     return file;
   }
 
@@ -545,6 +588,8 @@ class Context {
       checks: this.checks,
       passed: this.checks.length - failed.length,
       failed: failed.length,
+      screenshots: this.screenshots,
+      gifs: this.gifs,
       consoleErrors: this.consoleErrors
     };
   }
@@ -648,6 +693,9 @@ async function runJourney(name) {
     }
     await module.run(ctx);
 
+    // 功能操作 GIF 是硬证据：没有 GIF 的 journey 一律算失败。
+    ctx.expect('产出一份功能操作 GIF（ctx.gif）', ctx.gifs.length > 0, ctx.gifs.join(', ') || '没有 GIF');
+
     if (ctx.checks.some((check) => !check.ok)) {
       status = 'failed';
     }
@@ -656,6 +704,14 @@ async function runJourney(name) {
     failure = error;
     console.error('ERROR  ' + (error && error.stack ? error.stack : error));
   } finally {
+    // 无论 journey 通过、失败还是抛错，都留下最后一帧截图。
+    if (ctx && cdp) {
+      try {
+        await ctx.screenshot('final');
+      } catch (error) {
+        console.error('ERROR  最终截图失败：' + (error && error.message ? error.message : error));
+      }
+    }
     const result = ctx
       ? ctx.result(status, failure)
       : {
@@ -665,6 +721,8 @@ async function runJourney(name) {
           checks: [],
           passed: 0,
           failed: 0,
+          screenshots: [],
+          gifs: [],
           consoleErrors: browser ? browser.consoleErrors : []
         };
     writeFileSync(join(evidenceDir, 'result.json'), JSON.stringify(result, null, 2));

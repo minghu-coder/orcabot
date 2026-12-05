@@ -785,7 +785,7 @@ test('#11 记账人配置持久化往返并带版本号', () => {
   assert.equal(Core.saveBookkeepers(storage, bookkeepers, '我'), true);
 
   const raw = JSON.parse(storage.getItem(Core.BOOKKEEPER_STORAGE_KEY));
-  assert.deepEqual(raw, { version: 1, bookkeepers: bookkeepers, default: '我' });
+  assert.deepEqual(raw, { version: 1, bookkeepers: bookkeepers, default: '我', avatars: {} });
 
   const loaded = Core.loadBookkeepers(storage);
   assert.equal(loaded.issue, null);
@@ -1816,4 +1816,153 @@ test('#16 撤销删除连同地点一起恢复', () => {
   assert.equal(Core.saveEntries(storage, restored), true);
   const loaded = Core.loadEntries(storage, { today: '2026-12-01' });
   assert.equal(loaded.entries[0].place, '公司');
+});
+
+test('记账人头像：固定八项注册表，内部值稳定且可规范化', () => {
+  assert.equal(Core.AVATARS.length, 8);
+  assert.deepEqual(
+    Core.AVATARS.map((item) => item.value),
+    ['fox', 'cat', 'dog', 'panda', 'rabbit', 'bear', 'koala', 'tiger']
+  );
+  assert.deepEqual(Core.AVATAR_VALUES, Core.AVATARS.map((item) => item.value));
+  assert.equal(new Set(Core.AVATAR_VALUES).size, Core.AVATAR_VALUES.length, '头像内部值不重复');
+
+  const fox = Core.AVATARS.find((item) => item.value === 'fox');
+  assert.equal(fox.emoji, '🦊');
+  assert.equal(fox.label, '狐狸');
+  Core.AVATARS.forEach((item) => {
+    assert.equal(typeof item.emoji, 'string');
+    assert.notEqual(item.emoji, '');
+    assert.equal(typeof item.label, 'string');
+  });
+
+  Core.AVATAR_VALUES.forEach((value) => {
+    assert.equal(Core.normalizeAvatar(value), value);
+  });
+  assert.equal(Core.normalizeAvatar(' fox '), 'fox', '首尾空白会被去掉');
+  assert.equal(Core.normalizeAvatar(null), '');
+  assert.equal(Core.normalizeAvatar(undefined), '');
+  assert.equal(Core.normalizeAvatar(42), '');
+  assert.equal(Core.normalizeAvatar('unknown'), '');
+  assert.equal(Core.normalizeAvatar('Foxy'), '', '大小写错误属于非法值');
+});
+
+test('头像默认分配按名字码点确定性散列，显式选择优先', () => {
+  const first = Core.defaultAvatarFor('我');
+  assert.equal(Core.AVATAR_VALUES.includes(first), true);
+  assert.equal(Core.defaultAvatarFor('我'), first, '同一名字结果稳定');
+  assert.equal(Core.defaultAvatarFor(' 我 '), first, '空白差异不影响结果');
+  assert.equal(Core.defaultAvatarFor('小明'), Core.defaultAvatarFor('小明'));
+  assert.equal(Core.defaultAvatarFor(''), '');
+  assert.equal(Core.defaultAvatarFor(null), '');
+
+  const names = ['我', '小明', '小红', '小李', '张三', '李四'];
+  const values = new Set(names.map((name) => Core.defaultAvatarFor(name)));
+  assert.ok(values.size > 1, '不同名字不应全部落到同一个头像');
+
+  const avatars = { 我: 'fox' };
+  assert.equal(Core.avatarFor('我', avatars), 'fox');
+  assert.equal(Core.avatarFor(' 我 ', avatars), 'fox', '按空白归一匹配显式头像');
+  assert.equal(Core.avatarFor('小明', avatars), Core.defaultAvatarFor('小明'));
+  assert.equal(Core.avatarFor('小明', {}), Core.defaultAvatarFor('小明'));
+  assert.equal(Core.avatarFor('小明', null), Core.defaultAvatarFor('小明'));
+  assert.equal(Core.avatarFor('', avatars), '');
+  assert.equal(Core.avatarFor('我', { 我: 'unknown' }), Core.defaultAvatarFor('我'), '非法显式值按默认处理');
+});
+
+test('setBookkeeperAvatar 纯函数：合法值写入新 map，非法值忽略', () => {
+  const base = { 我: 'fox' };
+  const next = Core.setBookkeeperAvatar(base, '小明', 'cat');
+  assert.deepEqual(next, { 我: 'fox', 小明: 'cat' });
+  assert.deepEqual(base, { 我: 'fox' }, '原 map 不被修改');
+  assert.notEqual(next, base);
+
+  assert.deepEqual(Core.setBookkeeperAvatar(base, ' 小明 ', ' cat '), { 我: 'fox', 小明: 'cat' });
+  assert.deepEqual(Core.setBookkeeperAvatar(base, '小明', 'unknown'), base);
+  assert.deepEqual(Core.setBookkeeperAvatar(base, '小明', null), base);
+  assert.deepEqual(Core.setBookkeeperAvatar(base, '', 'cat'), base);
+  assert.deepEqual(Core.setBookkeeperAvatar(base, '  ', 'cat'), base);
+  assert.deepEqual(Core.setBookkeeperAvatar(null, '我', 'fox'), { 我: 'fox' });
+  assert.deepEqual(Core.setBookkeeperAvatar({ 我: 'unknown' }, '小明', 'cat'), { 小明: 'cat' }, '清洗非法旧值');
+});
+
+test('renameBookkeeperAvatar 搬移头像，removeBookkeeperAvatar 删除头像，均不改入参', () => {
+  const base = { 我: 'fox', 小明: 'cat' };
+  const renamed = Core.renameBookkeeperAvatar(base, '小明', '小李');
+  assert.deepEqual(renamed, { 我: 'fox', 小李: 'cat' });
+  assert.deepEqual(base, { 我: 'fox', 小明: 'cat' }, '原 map 不被修改');
+  assert.deepEqual(Core.renameBookkeeperAvatar(base, ' 小明 ', '小李'), { 我: 'fox', 小李: 'cat' });
+  assert.deepEqual(Core.renameBookkeeperAvatar({ 我: 'fox' }, '小明', '小李'), { 我: 'fox' }, '没有显式头像不产生空条目');
+  assert.deepEqual(Core.renameBookkeeperAvatar(base, '不存在', '小李'), base);
+  assert.deepEqual(Core.renameBookkeeperAvatar(null, '小明', '小李'), {});
+
+  assert.deepEqual(Core.removeBookkeeperAvatar(base, '小明'), { 我: 'fox' });
+  assert.deepEqual(base, { 我: 'fox', 小明: 'cat' }, '原 map 不被修改');
+  assert.deepEqual(Core.removeBookkeeperAvatar(base, ' 小明 '), { 我: 'fox' });
+  assert.deepEqual(Core.removeBookkeeperAvatar(base, '不存在'), base);
+  assert.deepEqual(Core.removeBookkeeperAvatar(null, '我'), {});
+});
+
+test('sanitizeBookkeepers 保留合法头像、丢弃未知名字与非法值，缺失时为空对象', () => {
+  const sanitized = Core.sanitizeBookkeepers({
+    version: 1,
+    bookkeepers: ['我', '小明'],
+    default: '我',
+    avatars: { 我: 'fox', 小明: 'unknown', 幽灵: 'cat', ' 小明 ': 'cat' }
+  });
+  assert.equal(sanitized.issue, null);
+  assert.deepEqual(sanitized.bookkeepers, ['我', '小明']);
+  assert.deepEqual(sanitized.avatars, { 我: 'fox', 小明: 'cat' });
+
+  const missing = Core.sanitizeBookkeepers({ version: 1, bookkeepers: ['我'], default: '我' });
+  assert.equal(missing.issue, null);
+  assert.deepEqual(missing.avatars, {});
+
+  [{}, [], 'oops', null].forEach((avatars) => {
+    const result = Core.sanitizeBookkeepers({
+      version: 1,
+      bookkeepers: ['我'],
+      default: '我',
+      avatars: avatars
+    });
+    assert.equal(result.issue, null, '坏头像数据不让整份配置回退');
+    assert.deepEqual(result.avatars, {});
+  });
+
+  const fallback = Core.sanitizeBookkeepers({ version: 2, bookkeepers: ['我'], avatars: { 我: 'fox' } });
+  assert.equal(fallback.issue, 'invalid');
+  assert.deepEqual(fallback.avatars, {}, '整份配置回退时头像也给空对象');
+});
+
+test('saveBookkeepers 写入头像后可由 loadBookkeepers 读回，缺省头像写为空对象', () => {
+  const storage = makeStorage();
+  assert.equal(Core.saveBookkeepers(storage, ['我', '小明'], '我', { 我: 'fox', 小明: 'cat' }), true);
+  const raw = JSON.parse(storage.getItem(Core.BOOKKEEPER_STORAGE_KEY));
+  assert.deepEqual(raw.avatars, { 我: 'fox', 小明: 'cat' });
+
+  const loaded = Core.loadBookkeepers(storage);
+  assert.equal(loaded.issue, null);
+  assert.deepEqual(loaded.bookkeepers, ['我', '小明']);
+  assert.deepEqual(loaded.avatars, { 我: 'fox', 小明: 'cat' });
+
+  const blank = makeStorage();
+  assert.equal(Core.saveBookkeepers(blank, ['我'], '我'), true);
+  assert.deepEqual(JSON.parse(blank.getItem(Core.BOOKKEEPER_STORAGE_KEY)).avatars, {});
+  assert.deepEqual(Core.loadBookkeepers(blank).avatars, {});
+
+  const filtered = makeStorage();
+  assert.equal(
+    Core.saveBookkeepers(filtered, ['我'], '我', { 我: 'dog', 小明: 'cat', 幽灵: 'unknown' }),
+    true
+  );
+  assert.deepEqual(Core.loadBookkeepers(filtered).avatars, { 我: 'dog' });
+
+  const legacy = makeStorage({
+    [Core.BOOKKEEPER_STORAGE_KEY]: JSON.stringify({ version: 1, bookkeepers: ['我'], default: '我' })
+  });
+  const before = legacy.getItem(Core.BOOKKEEPER_STORAGE_KEY);
+  const legacyLoaded = Core.loadBookkeepers(legacy);
+  assert.equal(legacyLoaded.issue, null);
+  assert.deepEqual(legacyLoaded.avatars, {});
+  assert.equal(legacy.getItem(Core.BOOKKEEPER_STORAGE_KEY), before, '读取时不改写原始配置');
 });

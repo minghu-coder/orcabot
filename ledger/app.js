@@ -120,6 +120,7 @@
     defaultCategory: Core.DEFAULT_CATEGORY,
     bookkeepers: Core.DEFAULT_BOOKKEEPERS.slice(),
     defaultBookkeeper: Core.DEFAULT_BOOKKEEPER,
+    avatars: {},
     filter: '',
     filterBookkeeper: '',
     filterMood: '',
@@ -194,7 +195,7 @@
     if (!state.storage) {
       return false;
     }
-    var ok = Core.saveBookkeepers(state.storage, state.bookkeepers, state.defaultBookkeeper);
+    var ok = Core.saveBookkeepers(state.storage, state.bookkeepers, state.defaultBookkeeper, state.avatars);
     if (!ok) {
       showBanner('无法保存记账人设置（可能空间已满或被浏览器限制），记账人改动可能在刷新后丢失。', 'error');
     }
@@ -470,6 +471,36 @@
     }
   }
 
+  function avatarEmoji(value) {
+    for (var i = 0; i < Core.AVATARS.length; i++) {
+      if (Core.AVATARS[i].value === value) {
+        return Core.AVATARS[i].emoji;
+      }
+    }
+    return '👤';
+  }
+
+  function renderBookkeeperAvatarSelect(name) {
+    var selected = Core.avatarFor(name, state.avatars);
+    var select = document.createElement('select');
+    select.className = 'avatar-select';
+    select.setAttribute('aria-label', '记账人「' + name + '」的头像');
+    Core.AVATARS.forEach(function (avatar) {
+      var option = document.createElement('option');
+      option.value = avatar.value;
+      option.textContent = avatar.emoji + ' ' + avatar.label;
+      select.appendChild(option);
+    });
+    select.value = selected;
+    select.addEventListener('change', function () {
+      state.avatars = Core.setBookkeeperAvatar(state.avatars, name, select.value);
+      persistBookkeepers();
+      renderBookkeeperList();
+      renderList();
+    });
+    return select;
+  }
+
   function renderBookkeeperList() {
     var counts = bookkeeperUsageCounts();
     elements.bookkeeperList.textContent = '';
@@ -479,6 +510,11 @@
       row.dataset.bookkeeper = name;
 
       var main = el('div', 'category-row-main');
+      var avatarValue = Core.avatarFor(name, state.avatars);
+      var avatarBadge = el('span', 'avatar-badge', avatarEmoji(avatarValue));
+      avatarBadge.setAttribute('aria-hidden', 'true');
+      main.appendChild(avatarBadge);
+
       if (state.editingBookkeeper === name) {
         var input = document.createElement('input');
         input.type = 'text';
@@ -494,6 +530,7 @@
         main.appendChild(el('span', 'category-badge', '默认'));
       }
       main.appendChild(el('span', 'category-usage', (counts[name] || 0) + ' 笔记录'));
+      main.appendChild(renderBookkeeperAvatarSelect(name));
 
       var actions = el('div', 'category-row-actions');
       if (state.editingBookkeeper === name) {
@@ -604,6 +641,7 @@
     var filterSelection = state.filterBookkeeper === previous ? nextName : state.filterBookkeeper;
 
     state.bookkeepers = result.bookkeepers;
+    state.avatars = Core.renameBookkeeperAvatar(state.avatars, previous, nextName);
     if (wasDefault) {
       state.defaultBookkeeper = nextName;
     }
@@ -640,6 +678,7 @@
     var filterSelection = state.filterBookkeeper === name ? '' : state.filterBookkeeper;
 
     state.bookkeepers = result.bookkeepers;
+    state.avatars = Core.removeBookkeeperAvatar(state.avatars, name);
     if (wasDefault) {
       state.defaultBookkeeper = Core.resolveDefaultBookkeeper(state.bookkeepers, null);
     }
@@ -956,6 +995,8 @@
       item.dataset.category = entry.category;
       item.dataset.amount = String(entry.amount);
       item.dataset.bookkeeper = entry.bookkeeper || '';
+      var avatarValue = Core.avatarFor(entry.bookkeeper, state.avatars);
+      item.dataset.bookkeeperAvatar = avatarValue;
       item.dataset.mood = entry.mood || '';
       item.dataset.weather = entry.weather || '';
       item.dataset.place = entry.place || '';
@@ -969,6 +1010,9 @@
 
       var meta = el('div', 'entry-meta');
       meta.appendChild(el('span', 'entry-date', entry.date));
+      var avatar = el('span', 'avatar-badge entry-avatar', avatarEmoji(avatarValue));
+      avatar.setAttribute('aria-hidden', 'true');
+      meta.appendChild(avatar);
       meta.appendChild(el('span', 'entry-bookkeeper', entry.bookkeeper ? '记账人 ' + entry.bookkeeper : UNASSIGNED_LABEL));
       meta.appendChild(el('span', 'entry-mood', Core.moodLabel(entry.mood)));
       meta.appendChild(el('span', 'entry-weather', Core.weatherLabel(entry.weather)));
@@ -1363,6 +1407,7 @@
     var loadedBookkeepers = Core.loadBookkeepers(state.storage);
     state.bookkeepers = loadedBookkeepers.bookkeepers;
     state.defaultBookkeeper = loadedBookkeepers.defaultBookkeeper;
+    state.avatars = loadedBookkeepers.avatars;
 
     var loaded = Core.loadEntries(state.storage, {
       today: elements.date.value,

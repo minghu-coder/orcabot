@@ -10,6 +10,7 @@ export async function run(ctx) {
   ctx.expect('空账本：显示空状态', view.emptyVisible && view.entries.length === 0);
 
   await ctx.addEntry({ amount: '0.1', category: '餐饮', note: '包子' });
+  await ctx.frame();
   await ctx.addEntry({
     amount: '0.2',
     category: '交通',
@@ -18,6 +19,7 @@ export async function run(ctx) {
     weather: 'sunny',
     place: '公司'
   });
+  await ctx.frame();
 
   view = await ctx.snapshot();
   ctx.expect('两笔合计 0.30（无浮点长串）', view.total === '0.30', view.total);
@@ -44,6 +46,7 @@ export async function run(ctx) {
   view = await ctx.snapshot();
   ctx.expect('非数字金额被拒并显示提示', !view.amountError.hidden && view.amountError.text.length > 0, JSON.stringify(view.amountError));
   ctx.expect('非数字金额未写入', view.entries.length === 2 && view.total === '0.30');
+  await ctx.frame();
 
   await ctx.submitAmount('0');
   view = await ctx.snapshot();
@@ -70,5 +73,7 @@ export async function run(ctx) {
     view.storedEntries
   );
 
+  await ctx.frame();
+  await ctx.gif('add-entry', { delay: 80 });
   await ctx.screenshot('add-entry');
 }

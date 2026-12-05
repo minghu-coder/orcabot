@@ -44,6 +44,22 @@
   var MAX_BOOKKEEPER_NAME_LENGTH = 12;
   var MAX_BOOKKEEPER_COUNT = 50;
 
+  var AVATARS = Object.freeze([
+    Object.freeze({ value: 'fox', emoji: '🦊', label: '狐狸' }),
+    Object.freeze({ value: 'cat', emoji: '🐱', label: '小猫' }),
+    Object.freeze({ value: 'dog', emoji: '🐶', label: '小狗' }),
+    Object.freeze({ value: 'panda', emoji: '🐼', label: '熊猫' }),
+    Object.freeze({ value: 'rabbit', emoji: '🐰', label: '兔子' }),
+    Object.freeze({ value: 'bear', emoji: '🐻', label: '小熊' }),
+    Object.freeze({ value: 'koala', emoji: '🐨', label: '考拉' }),
+    Object.freeze({ value: 'tiger', emoji: '🐯', label: '老虎' })
+  ]);
+  var AVATAR_VALUES = Object.freeze(
+    AVATARS.map(function (avatar) {
+      return avatar.value;
+    })
+  );
+
   // 心情是每笔记录的可选标签：固定四项，不支持自定义。
   // 存内部值（happy/calm/...），展示层再映射成「😄 开心」这类文案，
   // 以后改文案或换 emoji 不会影响已经存下来的记录。
@@ -899,16 +915,43 @@
   }
 
   /**
+   * 收集头像映射：只保留 names 里的记账人，非法值丢弃。
+   * @param {*} raw
+   * @param {Array<string>} names
+   * @returns {Object}
+   */
+  function collectBookkeeperAvatars(raw, names) {
+    var result = {};
+    if (!isPlainObject(raw)) {
+      return result;
+    }
+    var keys = Object.keys(raw);
+    for (var i = 0; i < keys.length; i++) {
+      var value = normalizeAvatar(raw[keys[i]]);
+      if (value === '') {
+        continue;
+      }
+      var index = findBookkeeper(names, keys[i]);
+      if (index < 0) {
+        continue;
+      }
+      result[names[index]] = value;
+    }
+    return result;
+  }
+
+  /**
    * 清洗任意来源的记账人配置。任何结构问题都回退默认记账人，绝不抛错。
    * @param {*} raw
    * @returns {{bookkeepers: Array<string>, defaultBookkeeper: string,
-   *            issue: null|'invalid'}}
+   *            avatars: Object, issue: null|'invalid'}}
    */
   function sanitizeBookkeepers(raw) {
     function fallback() {
       return {
         bookkeepers: DEFAULT_BOOKKEEPERS.slice(),
         defaultBookkeeper: DEFAULT_BOOKKEEPER,
+        avatars: {},
         issue: 'invalid'
       };
     }
@@ -939,19 +982,28 @@
     if (index < 0) {
       return fallback();
     }
-    return { bookkeepers: bookkeepers, defaultBookkeeper: bookkeepers[index], issue: null };
+
+    var avatars = collectBookkeeperAvatars(raw.avatars, bookkeepers);
+
+    return {
+      bookkeepers: bookkeepers,
+      defaultBookkeeper: bookkeepers[index],
+      avatars: avatars,
+      issue: null
+    };
   }
 
   /**
    * 从 localStorage 读取记账人配置，任何异常都降级为默认记账人。
    * @param {{getItem: function}} storage
    * @returns {{bookkeepers: Array<string>, defaultBookkeeper: string,
-   *            issue: null|'corrupt'|'invalid'|'unavailable'}}
+   *            avatars: Object, issue: null|'corrupt'|'invalid'|'unavailable'}}
    */
   function loadBookkeepers(storage) {
     var unavailable = {
       bookkeepers: DEFAULT_BOOKKEEPERS.slice(),
       defaultBookkeeper: DEFAULT_BOOKKEEPER,
+      avatars: {},
       issue: 'unavailable'
     };
     if (!storage || typeof storage.getItem !== 'function') {
@@ -969,6 +1021,7 @@
       return {
         bookkeepers: DEFAULT_BOOKKEEPERS.slice(),
         defaultBookkeeper: DEFAULT_BOOKKEEPER,
+        avatars: {},
         issue: null
       };
     }
@@ -980,6 +1033,7 @@
       return {
         bookkeepers: DEFAULT_BOOKKEEPERS.slice(),
         defaultBookkeeper: DEFAULT_BOOKKEEPER,
+        avatars: {},
         issue: 'corrupt'
       };
     }
@@ -992,9 +1046,10 @@
    * @param {{setItem: function}} storage
    * @param {Array} bookkeepers
    * @param {string} defaultBookkeeper
+   * @param {Object} [avatars]
    * @returns {boolean}
    */
-  function saveBookkeepers(storage, bookkeepers, defaultBookkeeper) {
+  function saveBookkeepers(storage, bookkeepers, defaultBookkeeper, avatars) {
     if (!storage || typeof storage.setItem !== 'function') {
       return false;
     }
@@ -1011,6 +1066,8 @@
       cleaned.push(check.name);
     }
 
+    var cleanedAvatars = collectBookkeeperAvatars(avatars, cleaned);
+
     var index = findBookkeeper(cleaned, defaultBookkeeper);
     var fallbackDefault = index >= 0 ? cleaned[index] : resolveDefaultBookkeeper(cleaned, DEFAULT_BOOKKEEPER);
     try {
@@ -1019,7 +1076,8 @@
         JSON.stringify({
           version: BOOKKEEPER_STORAGE_VERSION,
           bookkeepers: cleaned,
-          default: fallbackDefault
+          default: fallbackDefault,
+          avatars: cleanedAvatars
         })
       );
       return true;
@@ -1051,6 +1109,155 @@
     return list.filter(function (entry) {
       return !!entry && bookkeeperKey(entry.bookkeeper) === key;
     });
+  }
+
+  /**
+   * 把任意来源的头像值规范化为内部值。
+   * @param {*} raw
+   * @returns {string} fox | cat | dog | panda | rabbit | bear | koala | tiger | ''
+   */
+  function normalizeAvatar(raw) {
+    if (typeof raw !== 'string') {
+      return '';
+    }
+    var value = raw.trim();
+    return AVATAR_VALUES.indexOf(value) >= 0 ? value : '';
+  }
+
+  function avatarHash(name) {
+    var points = Array.from(name);
+    var hash = 0;
+    for (var i = 0; i < points.length; i++) {
+      hash = (hash * 31 + points[i].codePointAt(0)) % 2147483647;
+    }
+    return hash;
+  }
+
+  /**
+   * 按名字分配默认头像（确定性）。空名字没有头像，返回空字符串。
+   * @param {*} name
+   * @returns {string}
+   */
+  function defaultAvatarFor(name) {
+    var text = normalizeBookkeeperName(name);
+    if (text === '') {
+      return '';
+    }
+    return AVATAR_VALUES[avatarHash(text) % AVATAR_VALUES.length];
+  }
+
+  /**
+   * 取记账人的头像：显式选择优先，否则按名字分配默认头像。
+   * @param {*} name
+   * @param {Object} [avatars] 稀疏映射，键为记账人名、值为内部头像值
+   * @returns {string}
+   */
+  function avatarFor(name, avatars) {
+    var text = normalizeBookkeeperName(name);
+    if (text === '') {
+      return '';
+    }
+    if (isPlainObject(avatars)) {
+      var direct = normalizeAvatar(avatars[text]);
+      if (direct !== '') {
+        return direct;
+      }
+    }
+    return defaultAvatarFor(text);
+  }
+
+  function cleanAvatarMap(avatars) {
+    var copy = {};
+    if (!isPlainObject(avatars)) {
+      return copy;
+    }
+    var keys = Object.keys(avatars);
+    for (var i = 0; i < keys.length; i++) {
+      var name = normalizeBookkeeperName(keys[i]);
+      var value = normalizeAvatar(avatars[keys[i]]);
+      if (name !== '' && value !== '') {
+        copy[name] = value;
+      }
+    }
+    return copy;
+  }
+
+  /**
+   * 设置记账人的头像（纯函数，不修改入参）。非法头像值直接忽略。
+   * @param {Object} avatars
+   * @param {*} name
+   * @param {*} value
+   * @returns {Object} 新的头像映射
+   */
+  function setBookkeeperAvatar(avatars, name, value) {
+    var next = cleanAvatarMap(avatars);
+    var text = normalizeBookkeeperName(name);
+    var avatar = normalizeAvatar(value);
+    if (text === '' || avatar === '') {
+      return next;
+    }
+    next[text] = avatar;
+    return next;
+  }
+
+  /**
+   * 记账人改名时搬移头像（纯函数，不修改入参）。
+   * @param {Object} avatars
+   * @param {*} from 旧名字
+   * @param {*} to 新名字
+   * @returns {Object}
+   */
+  function renameBookkeeperAvatar(avatars, from, to) {
+    var next = {};
+    var fromKey = bookkeeperKey(from);
+    var toName = normalizeBookkeeperName(to);
+    var moved = '';
+    if (isPlainObject(avatars)) {
+      var keys = Object.keys(avatars);
+      for (var i = 0; i < keys.length; i++) {
+        var name = normalizeBookkeeperName(keys[i]);
+        var value = normalizeAvatar(avatars[keys[i]]);
+        if (name === '' || value === '') {
+          continue;
+        }
+        if (fromKey !== '' && bookkeeperKey(name) === fromKey) {
+          moved = value;
+          continue;
+        }
+        next[name] = value;
+      }
+    }
+    if (toName !== '' && moved !== '') {
+      next[toName] = moved;
+    }
+    return next;
+  }
+
+  /**
+   * 删除记账人时移除其头像（纯函数，不修改入参）。
+   * @param {Object} avatars
+   * @param {*} name
+   * @returns {Object}
+   */
+  function removeBookkeeperAvatar(avatars, name) {
+    var next = {};
+    var wantedKey = bookkeeperKey(name);
+    if (!isPlainObject(avatars)) {
+      return next;
+    }
+    var keys = Object.keys(avatars);
+    for (var i = 0; i < keys.length; i++) {
+      var key = normalizeBookkeeperName(keys[i]);
+      var value = normalizeAvatar(avatars[keys[i]]);
+      if (key === '' || value === '') {
+        continue;
+      }
+      if (wantedKey !== '' && bookkeeperKey(key) === wantedKey) {
+        continue;
+      }
+      next[key] = value;
+    }
+    return next;
   }
 
   /**
@@ -1827,6 +2034,8 @@
     MAX_CATEGORY_COUNT: MAX_CATEGORY_COUNT,
     MAX_BOOKKEEPER_NAME_LENGTH: MAX_BOOKKEEPER_NAME_LENGTH,
     MAX_BOOKKEEPER_COUNT: MAX_BOOKKEEPER_COUNT,
+    AVATARS: AVATARS,
+    AVATAR_VALUES: AVATAR_VALUES,
     MOODS: MOODS,
     MOOD_VALUES: MOOD_VALUES,
     UNRECORDED_MOOD_LABEL: UNRECORDED_MOOD_LABEL,
@@ -1871,6 +2080,12 @@
     loadBookkeepers: loadBookkeepers,
     saveBookkeepers: saveBookkeepers,
     filterEntriesByBookkeeper: filterEntriesByBookkeeper,
+    normalizeAvatar: normalizeAvatar,
+    defaultAvatarFor: defaultAvatarFor,
+    avatarFor: avatarFor,
+    setBookkeeperAvatar: setBookkeeperAvatar,
+    renameBookkeeperAvatar: renameBookkeeperAvatar,
+    removeBookkeeperAvatar: removeBookkeeperAvatar,
     normalizeMood: normalizeMood,
     moodLabel: moodLabel,
     filterEntriesByMood: filterEntriesByMood,
