@@ -56,6 +56,8 @@ journey 是普通 ES module，导出 `async function run(ctx)`。内置的 `add-
 | `ctx.waitFor(expression, timeoutMs)` | 轮询页面条件 |
 | `ctx.expect(name, condition, detail)` | 记录一条检查；失败不中断，最后汇总 |
 | `ctx.screenshot(name)` | 把 PNG 写进本次证据目录 |
+| `ctx.frame()` | 抓一帧写进 `<证据目录>/frames/frame-NNN.png`，同时缓存给 GIF |
+| `ctx.gif(name, options)` | 把已采的帧编码成 `<证据目录>/<name>.gif`；`options.delay` 单位 0.01 秒，默认 80 |
 | `ctx.sleep(ms)` | 等待动画/异步渲染 |
 
 稳定句柄优先用页面已有的 id 与 `data-*`：`#entry-list .entry[data-id]`、`.entry[data-mood]`、`.entry[data-weather]`、`.entry[data-place]`、`#stats .stat[data-category]`、`.category-row[data-category]`、`.bookkeeper-row[data-bookkeeper]`、`[data-action="delete|rename|save"]`。
@@ -64,8 +66,10 @@ journey 是普通 ES module，导出 `async function run(ctx)`。内置的 `add-
 
 每次运行生成 `.verify/ledger/<ISO 时间戳>/`（项目根下）：
 
-- `result.json`：journey 名、状态、每条 `expect` 的 PASS/FAIL 与 detail、`screenshots` 列表、控制台错误。
+- `result.json`：journey 名、状态、每条 `expect` 的 PASS/FAIL 与 detail、`screenshots` 与 `gifs` 列表、控制台错误。
 - `<name>.png`：`ctx.screenshot()` 抓的页面截图。
+- `frames/frame-NNN.png`：`ctx.frame()` 采的原始帧，按采集顺序编号。
+- `<name>.gif`：`ctx.gif()` 生成的动图（GIF89a、无限循环），用来展示一段操作过程。
 - `final.png`：运行结束时自动抓的最后一帧，journey 失败或抛错时也会留下，用来证明当时页面停在哪。
 
 证明标准：
@@ -85,8 +89,11 @@ journey 是普通 ES module，导出 `async function run(ctx)`。内置的 `add-
 ## Helpers
 
 - `.claude/skills/verify-ledger/verify.mjs` — 启动、体检、CDP 驱动、证据、清理；`--doctor` / `--journey <name|path>` / `--help`。
+- `.claude/skills/verify-ledger/gif.mjs` — 零依赖 PNG → GIF 编码器（纯 Node 同步实现），供 `ctx.gif()` 使用。
 - `.claude/skills/verify-ledger/journeys/add-entry.mjs` — 自证 journey（0.1 + 0.2 = 0.30、校验、可选字段、分类统计、刷新持久化）。
 - `.claude/skills/verify-ledger/features/` — 功能地图，见 `features/README.md`。
+
+动图证据：journey 里先 `await ctx.frame()` 采若干帧，末尾 `await ctx.gif('名字', { delay: 80 })` 把它们编码成 GIF。至少两帧，`delay` 单位 0.01 秒。
 
 ## Feature map
 

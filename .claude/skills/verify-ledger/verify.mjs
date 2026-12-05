@@ -17,6 +17,8 @@ import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
+import { pngFramesToGif } from './gif.mjs';
+
 const skillDir = dirname(fileURLToPath(import.meta.url));
 // .claude/skills/verify-ledger -> 项目根
 const projectRoot = resolve(skillDir, '..', '..', '..');
@@ -363,6 +365,8 @@ class Context {
     this.checks = [];
     this.consoleErrors = [];
     this.screenshots = [];
+    this.frames = [];
+    this.gifs = [];
     this.startedAt = new Date().toISOString();
   }
 
@@ -551,6 +555,28 @@ class Context {
     return file;
   }
 
+  async frame() {
+    const result = await this.cdp.send('Page.captureScreenshot', { format: 'png' });
+    const framesDir = join(this.evidenceDir, 'frames');
+    mkdirSync(framesDir, { recursive: true });
+    const file = join(framesDir, 'frame-' + String(this.frames.length).padStart(3, '0') + '.png');
+    const buffer = Buffer.from(result.data, 'base64');
+    writeFileSync(file, buffer);
+    this.frames.push(buffer);
+    return file;
+  }
+
+  async gif(name = 'demo', options = {}) {
+    if (this.frames.length < 2) {
+      throw new Error('生成 GIF 至少需要两帧，当前只有 ' + this.frames.length + ' 帧');
+    }
+    const file = join(this.evidenceDir, name + '.gif');
+    pngFramesToGif(this.frames, file, options);
+    this.gifs.push(name + '.gif');
+    console.log('GIF     ' + file + '  (' + this.frames.length + ' 帧)');
+    return file;
+  }
+
   result(status, error) {
     const failed = this.checks.filter((check) => !check.ok);
     return {
@@ -563,6 +589,7 @@ class Context {
       passed: this.checks.length - failed.length,
       failed: failed.length,
       screenshots: this.screenshots,
+      gifs: this.gifs,
       consoleErrors: this.consoleErrors
     };
   }
@@ -692,6 +719,7 @@ async function runJourney(name) {
           passed: 0,
           failed: 0,
           screenshots: [],
+          gifs: [],
           consoleErrors: browser ? browser.consoleErrors : []
         };
     writeFileSync(join(evidenceDir, 'result.json'), JSON.stringify(result, null, 2));

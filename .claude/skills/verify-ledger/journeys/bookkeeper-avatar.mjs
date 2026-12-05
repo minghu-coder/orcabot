@@ -16,6 +16,7 @@ export async function run(ctx) {
   let view = await ctx.snapshot();
   let row = view.settingsBookkeepers.find((item) => item.name === '小明');
   ctx.expect('新增记账人按名字获得默认头像', !!row && row.avatar === expectedDefault, row ? row.avatar : 'missing');
+  await ctx.frame();
   await ctx.closeSettings();
 
   await ctx.addEntry({ amount: '12.34', category: '餐饮', bookkeeper: '小明', note: '午饭' });
@@ -29,12 +30,14 @@ export async function run(ctx) {
   view = await ctx.snapshot();
   row = view.settingsBookkeepers.find((item) => item.name === '小明');
   ctx.expect('设置里可把头像切到熊猫', !!row && row.avatar === 'panda', row ? row.avatar : 'missing');
+  await ctx.frame();
   await ctx.screenshot('settings-avatar');
   await ctx.closeSettings();
 
   view = await ctx.snapshot();
   entry = view.entries.find((item) => item.note === '午饭');
   ctx.expect('明细头像立即变为熊猫', !!entry && entry.avatar === 'panda', entry ? entry.avatar : 'missing');
+  await ctx.frame();
   ctx.expect(
     '显式头像写入记账人配置',
     (() => {
@@ -53,6 +56,7 @@ export async function run(ctx) {
   view = await ctx.snapshot();
   entry = view.entries.find((item) => item.note === '午饭');
   ctx.expect('刷新后头像仍是熊猫', !!entry && entry.avatar === 'panda', entry ? entry.avatar : 'missing');
+  await ctx.frame();
 
   await ctx.openSettings();
   await ctx.tab('bookkeepers');
@@ -84,4 +88,6 @@ export async function run(ctx) {
     })(),
     view.storedBookkeepers
   );
+
+  await ctx.gif('bookkeeper-avatar', { delay: 80 });
 }
