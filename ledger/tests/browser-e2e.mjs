@@ -3229,6 +3229,283 @@ async function main() {
     await closeSettings(cdp);
     await cdp.send('Emulation.clearDeviceMetricsOverride');
 
+    // ---------- 皮肤 ----------
+    const skinLedger = await cdp.evaluate(`(() => ({
+      entries: localStorage.getItem(window.LedgerCore.STORAGE_KEY),
+      categories: localStorage.getItem(window.LedgerCore.CATEGORY_STORAGE_KEY),
+      bookkeepers: localStorage.getItem(window.LedgerCore.BOOKKEEPER_STORAGE_KEY),
+      total: document.getElementById('total-amount').textContent,
+      count: document.getElementById('total-count').textContent
+    }))()`);
+
+    await openSettings(cdp);
+    await cdp.evaluate(`(() => {
+      document.getElementById('tab-skins').click();
+      return true;
+    })()`);
+    await delay(100);
+    let skinView = await cdp.evaluate(`(() => {
+      const panel = document.getElementById('skin-panel');
+      const cards = Array.from(document.querySelectorAll('#skin-list .skin-option'));
+      return {
+        panelVisible: !panel.hidden,
+        categoriesPanelHidden: document.getElementById('category-panel').hidden,
+        bookkeeperPanelHidden: document.getElementById('bookkeeper-panel').hidden,
+        tabActive: document.getElementById('tab-skins').classList.contains('is-active'),
+        tabAria: document.getElementById('tab-skins').getAttribute('aria-selected'),
+        cards: cards.map((card) => ({
+          value: card.dataset.skinChoice,
+          label: (card.querySelector('.skin-option-name').firstChild || {}).nodeValue || '',
+          desc: card.querySelector('.skin-option-desc').textContent,
+          active: card.classList.contains('is-active'),
+          pressed: card.getAttribute('aria-pressed'),
+          swatches: card.querySelectorAll('.skin-swatch span').length
+        })),
+        skin: document.documentElement.dataset.skin || '',
+        schemeMeta: document.querySelector('meta[name="color-scheme"]').content,
+        themeMeta: document.querySelector('meta[name="theme-color"]').content,
+        bgVar: getComputedStyle(document.documentElement).getPropertyValue('--bg').trim(),
+        skinStored: localStorage.getItem(window.LedgerCore.SKIN_STORAGE_KEY)
+      };
+    })()`);
+    check(
+      '设置里有「皮肤」页签，显示四张固定皮肤卡片',
+      skinView.panelVisible &&
+        skinView.categoriesPanelHidden &&
+        skinView.bookkeeperPanelHidden &&
+        skinView.tabActive &&
+        skinView.tabAria === 'true' &&
+        skinView.cards.map((card) => card.value).join(',') === 'ink,paper,matcha,sakura' &&
+        skinView.cards.map((card) => card.label).join(',') === '墨夜,纸白,抹茶,樱花' &&
+        skinView.cards.every((card) => card.desc.length > 0 && card.swatches === 3),
+      skinView.cards.map((card) => card.value).join(',')
+    );
+    check(
+      '默认皮肤为墨夜且标记使用中',
+      skinView.skin === 'ink' &&
+        skinView.cards.filter((card) => card.active).length === 1 &&
+        skinView.cards.find((card) => card.value === 'ink').active &&
+        skinView.cards.find((card) => card.value === 'ink').pressed === 'true' &&
+        skinView.cards.filter((card) => card.value !== 'ink').every((card) => card.pressed === 'false') &&
+        skinView.bgVar === '#0a0d12' &&
+        skinView.schemeMeta === 'dark' &&
+        skinView.skinStored === null,
+      skinView.skin + '/' + skinView.bgVar + '/' + skinView.schemeMeta
+    );
+
+    await cdp.evaluate(`(() => {
+      document.querySelector('#skin-list .skin-option[data-skin-choice="paper"]').click();
+      return true;
+    })()`);
+    await delay(50);
+    skinView = await cdp.evaluate(`(() => {
+      const active = Array.from(document.querySelectorAll('#skin-list .skin-option.is-active'));
+      return {
+        skin: document.documentElement.dataset.skin || '',
+        schemeMeta: document.querySelector('meta[name="color-scheme"]').content,
+        themeMeta: document.querySelector('meta[name="theme-color"]').content,
+        colorScheme: getComputedStyle(document.documentElement).colorScheme,
+        bgVar: getComputedStyle(document.documentElement).getPropertyValue('--bg').trim(),
+        activeValues: active.map((card) => card.dataset.skinChoice),
+        activePressed: active.length === 1 ? active[0].getAttribute('aria-pressed') : '',
+        skinStored: localStorage.getItem(window.LedgerCore.SKIN_STORAGE_KEY),
+        toastVisible: !document.getElementById('toast').hidden,
+        toastText: document.getElementById('toast-message').textContent,
+        entries: localStorage.getItem(window.LedgerCore.STORAGE_KEY),
+        categories: localStorage.getItem(window.LedgerCore.CATEGORY_STORAGE_KEY),
+        bookkeepers: localStorage.getItem(window.LedgerCore.BOOKKEEPER_STORAGE_KEY),
+        total: document.getElementById('total-amount').textContent,
+        count: document.getElementById('total-count').textContent
+      };
+    })()`);
+    check(
+      '设置里点击「纸白」立即生效：data-skin、CSS 变量与 color-scheme 同步',
+      skinView.skin === 'paper' &&
+        skinView.bgVar === '#f6f3ed' &&
+        skinView.colorScheme === 'light' &&
+        skinView.schemeMeta === 'light' &&
+        skinView.themeMeta === '#f6f3ed' &&
+        skinView.activeValues.join(',') === 'paper' &&
+        skinView.activePressed === 'true',
+      JSON.stringify([skinView.skin, skinView.bgVar, skinView.colorScheme, skinView.schemeMeta])
+    );
+    const storedSkin = JSON.parse(skinView.skinStored || 'null');
+    check(
+      '切换皮肤写入独立存储键',
+      !!storedSkin && storedSkin.version === 1 && storedSkin.skin === 'paper',
+      skinView.skinStored
+    );
+    check(
+      '切换皮肤给出即时提示',
+      skinView.toastVisible && skinView.toastText === '已切换皮肤为「纸白」',
+      skinView.toastText
+    );
+    check(
+      '切换皮肤不影响账本数据与合计',
+      skinView.entries === skinLedger.entries &&
+        skinView.categories === skinLedger.categories &&
+        skinView.bookkeepers === skinLedger.bookkeepers &&
+        skinView.total === skinLedger.total &&
+        skinView.count === skinLedger.count,
+      skinView.total + '/' + skinView.count
+    );
+
+    await reloadPage(cdp);
+    skinView = await cdp.evaluate(`(() => ({
+      skin: document.documentElement.dataset.skin || '',
+      schemeMeta: document.querySelector('meta[name="color-scheme"]').content,
+      themeMeta: document.querySelector('meta[name="theme-color"]').content,
+      bgVar: getComputedStyle(document.documentElement).getPropertyValue('--bg').trim(),
+      skinStored: localStorage.getItem(window.LedgerCore.SKIN_STORAGE_KEY),
+      entries: localStorage.getItem(window.LedgerCore.STORAGE_KEY),
+      total: document.getElementById('total-amount').textContent
+    }))()`);
+    check(
+      '刷新后皮肤保留为纸白',
+      skinView.skin === 'paper' &&
+        skinView.bgVar === '#f6f3ed' &&
+        skinView.schemeMeta === 'light' &&
+        skinView.themeMeta === '#f6f3ed' &&
+        JSON.parse(skinView.skinStored).skin === 'paper',
+      skinView.skin + '/' + skinView.bgVar
+    );
+    check(
+      '刷新后账本数据不受皮肤影响',
+      skinView.entries === skinLedger.entries && skinView.total === skinLedger.total,
+      skinView.total
+    );
+
+    // 首屏无闪烁：在 document_start 截获 LedgerCore 的导出赋值，记录 core.js
+    // 执行瞬间的 data-skin——该值只可能来自 <head> 内联脚本，且此刻 readyState 仍是 loading。
+    const skinTrap = await cdp.send('Page.addScriptToEvaluateOnNewDocument', {
+      source: `(() => {
+        let core;
+        Object.defineProperty(window, 'LedgerCore', {
+          configurable: true,
+          get() { return core; },
+          set(value) {
+            window.__skinAtCoreLoad = document.documentElement.dataset.skin || '';
+            window.__readyStateAtCoreLoad = document.readyState;
+            core = value;
+          }
+        });
+      })();`
+    });
+    await reloadPage(cdp);
+    const firstPaint = await cdp.evaluate(`(() => ({
+      skinAtCoreLoad: window.__skinAtCoreLoad,
+      readyStateAtCoreLoad: window.__readyStateAtCoreLoad,
+      skinNow: document.documentElement.dataset.skin || ''
+    }))()`);
+    await cdp.send('Page.removeScriptToEvaluateOnNewDocument', { identifier: skinTrap.identifier });
+    check(
+      '首屏无闪烁：core.js 执行前 data-skin 已按已存皮肤设为纸白',
+      firstPaint.skinAtCoreLoad === 'paper' &&
+        firstPaint.readyStateAtCoreLoad === 'loading' &&
+        firstPaint.skinNow === 'paper',
+      JSON.stringify(firstPaint)
+    );
+
+    // 坏配置与未知值回退默认「墨夜」并提示；读取时不改写原始数据
+    await cdp.evaluate("localStorage.setItem(window.LedgerCore.SKIN_STORAGE_KEY, '{oops'); true");
+    await reloadPage(cdp);
+    skinView = await cdp.evaluate(`(() => ({
+      skin: document.documentElement.dataset.skin || '',
+      bgVar: getComputedStyle(document.documentElement).getPropertyValue('--bg').trim(),
+      schemeMeta: document.querySelector('meta[name="color-scheme"]').content,
+      skinStored: localStorage.getItem(window.LedgerCore.SKIN_STORAGE_KEY),
+      bannerVisible: !document.getElementById('banner').hidden,
+      bannerText: document.getElementById('banner-text').textContent,
+      entries: localStorage.getItem(window.LedgerCore.STORAGE_KEY),
+      total: document.getElementById('total-amount').textContent
+    }))()`);
+    check(
+      '坏皮肤配置回退墨夜并提示，不改写原始数据',
+      skinView.skin === 'ink' &&
+        skinView.bgVar === '#0a0d12' &&
+        skinView.schemeMeta === 'dark' &&
+        skinView.bannerVisible &&
+        skinView.bannerText === '皮肤设置无法读取，已恢复为默认皮肤。' &&
+        skinView.skinStored === '{oops' &&
+        skinView.entries === skinLedger.entries &&
+        skinView.total === skinLedger.total,
+      skinView.bannerText
+    );
+
+    await cdp.evaluate(
+      `localStorage.setItem(window.LedgerCore.SKIN_STORAGE_KEY, JSON.stringify({ version: 1, skin: 'neon' })); true`
+    );
+    await reloadPage(cdp);
+    skinView = await cdp.evaluate(`(() => ({
+      skin: document.documentElement.dataset.skin || '',
+      bgVar: getComputedStyle(document.documentElement).getPropertyValue('--bg').trim(),
+      bannerVisible: !document.getElementById('banner').hidden,
+      bannerText: document.getElementById('banner-text').textContent
+    }))()`);
+    check(
+      '未知皮肤值回退墨夜并提示',
+      skinView.skin === 'ink' &&
+        skinView.bgVar === '#0a0d12' &&
+        skinView.bannerVisible &&
+        skinView.bannerText === '皮肤设置无法读取，已恢复为默认皮肤。',
+      skinView.skin + '/' + skinView.bannerText
+    );
+
+    await cdp.evaluate('localStorage.removeItem(window.LedgerCore.SKIN_STORAGE_KEY); true');
+    await reloadPage(cdp);
+    skinView = await cdp.evaluate(`(() => ({
+      skin: document.documentElement.dataset.skin || '',
+      bannerVisible: !document.getElementById('banner').hidden
+    }))()`);
+    check(
+      '无皮肤配置时按默认墨夜加载且无提示',
+      skinView.skin === 'ink' && !skinView.bannerVisible,
+      skinView.skin
+    );
+
+    await cdp.send('Emulation.setDeviceMetricsOverride', {
+      width: 420,
+      height: 900,
+      deviceScaleFactor: 1,
+      mobile: true
+    });
+    await openSettings(cdp);
+    await cdp.evaluate(`(() => {
+      document.getElementById('tab-skins').click();
+      return true;
+    })()`);
+    await delay(100);
+    const mobileSkinView = await cdp.evaluate(`(() => {
+      const dialog = document.getElementById('settings-dialog');
+      const rect = dialog.getBoundingClientRect();
+      const cards = Array.from(document.querySelectorAll('#skin-list .skin-option'));
+      const rects = cards.map((card) => card.getBoundingClientRect());
+      return {
+        open: !document.getElementById('settings-backdrop').hidden,
+        width: rect.width,
+        cardCount: cards.length,
+        cardWidth: rects.length ? rects[0].width : 0,
+        cardHeight: rects.length ? rects[0].height : 0,
+        scrollWidth: document.documentElement.scrollWidth
+      };
+    })()`);
+    check(
+      '420px 移动端皮肤设置可用',
+      mobileSkinView.open &&
+        mobileSkinView.width <= 420 &&
+        mobileSkinView.cardCount === 4 &&
+        mobileSkinView.cardWidth > 0 &&
+        mobileSkinView.cardHeight > 0,
+      JSON.stringify(mobileSkinView)
+    );
+    check(
+      '420px 移动端皮肤不造成横向溢出',
+      mobileSkinView.scrollWidth <= 421,
+      mobileSkinView.scrollWidth
+    );
+    await closeSettings(cdp);
+    await cdp.send('Emulation.clearDeviceMetricsOverride');
+
     check('页面无未捕获异常', pageErrors.length === 0, pageErrors.join(' | '));
 
     console.log('\n' + passed + ' passed, ' + failed + ' failed');
