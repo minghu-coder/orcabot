@@ -693,6 +693,9 @@ async function runJourney(name) {
     }
     await module.run(ctx);
 
+    // 功能操作 GIF 是硬证据：没有 GIF 的 journey 一律算失败。
+    ctx.expect('产出一份功能操作 GIF（ctx.gif）', ctx.gifs.length > 0, ctx.gifs.join(', ') || '没有 GIF');
+
     if (ctx.checks.some((check) => !check.ok)) {
       status = 'failed';
     }

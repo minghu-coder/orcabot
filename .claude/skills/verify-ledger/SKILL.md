@@ -74,6 +74,7 @@ journey 是普通 ES module，导出 `async function run(ctx)`。内置的 `add-
 
 证明标准：
 
+- **必须有一份功能操作 GIF。** 在关键步骤后 `ctx.frame()` 采帧，结尾 `ctx.gif('<journey 名>')` 出图；`verify.mjs` 会检查本次 `gifs` 非空，没有 GIF 直接判失败，不看 journey 自己的断言有多绿。
 - 走真实用户路径（填表单、点按钮、换筛选），不要调 `LedgerCore` 内部函数或测试专用接口。
 - 同时抓“动作”和“结果状态”：例如新增后 `total`、`count`、`entries`、`stats`、`storedEntries` 一起看。
 - 校验类断言必须确认“没写进去”：错误提示可见 + 记录数/合计未变。
