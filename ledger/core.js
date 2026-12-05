@@ -108,6 +108,25 @@
     placeKey(PLACE_FILTER_UNRECORDED)
   ]);
 
+  // 币种是每笔记录的属性：固定清单，不支持自定义，存稳定的三位字母 code。
+  // 符号只用于展示；「分」仍是唯一的内部金额单位，所有币种统一两位小数
+  // （JPY 也不做零小数特例），因此切换币种不改变金额的存储与解析方式。
+  var CURRENCIES = Object.freeze([
+    Object.freeze({ code: 'CNY', symbol: '¥', label: '人民币' }),
+    Object.freeze({ code: 'USD', symbol: '$', label: '美元' }),
+    Object.freeze({ code: 'EUR', symbol: '€', label: '欧元' }),
+    Object.freeze({ code: 'HKD', symbol: 'HK$', label: '港币' }),
+    Object.freeze({ code: 'JPY', symbol: 'JP¥', label: '日元' }),
+    Object.freeze({ code: 'GBP', symbol: '£', label: '英镑' })
+  ]);
+  var CURRENCY_CODES = Object.freeze(
+    CURRENCIES.map(function (currency) {
+      return currency.code;
+    })
+  );
+  // 默认币种：旧记录没有 currency 字段、以及非法/未知 code 都按 CNY 处理。
+  var DEFAULT_CURRENCY = 'CNY';
+
   // 单笔金额上限：9,999,999,999.99 元。防止异常输入撑爆安全整数。
   var MAX_AMOUNT_CENTS = 999999999999;
   var MAX_NOTE_LENGTH = 80;
@@ -128,6 +147,44 @@
       value = 0;
     }
     return amountFormatter.format(value / 100);
+  }
+
+  /**
+   * 规范化币种：只认常量表里的 code，其余（缺省、非字符串、未知值）一律回退 CNY。
+   * 不做大小写归一：'usd' 不是常量表里的 code，同样降级为 CNY。
+   * @param {*} raw
+   * @returns {string} 常量表里的币种 code
+   */
+  function normalizeCurrency(raw) {
+    if (typeof raw === 'string' && CURRENCY_CODES.indexOf(raw) >= 0) {
+      return raw;
+    }
+    return DEFAULT_CURRENCY;
+  }
+
+  /**
+   * 取币种符号；未知 code 按 CNY 的符号展示。
+   * @param {*} code
+   * @returns {string}
+   */
+  function currencySymbol(code) {
+    var normalized = normalizeCurrency(code);
+    for (var i = 0; i < CURRENCIES.length; i++) {
+      if (CURRENCIES[i].code === normalized) {
+        return CURRENCIES[i].symbol;
+      }
+    }
+    return '¥';
+  }
+
+  /**
+   * 把整数“分”格式化成带币种符号的金额文本，所有币种统一两位小数。
+   * @param {number} cents
+   * @param {*} [code] 币种 code；缺省或未知时按 CNY
+   * @returns {string} 例如 (123456, 'CNY') -> "¥1,234.56"
+   */
+  function formatCurrency(cents, code) {
+    return currencySymbol(code) + formatCents(cents);
   }
 
   // 金额文本：可选正负号 + 整数位 + 至多两位小数（".5" 这种省略整数位的写法也接受）。
@@ -1705,6 +1762,12 @@
       // 不补字段、不计修复，避免旧数据在每次刷新时被反复改写。
       var place = normalizePlace(item.place);
 
+      // 币种是可选字段：缺失（旧记录）按 CNY 语义处理，不补字段、不计修复，
+      // 避免旧数据在每次刷新时被反复改写；显式写过的非法/未知值降级为 CNY
+      // 并落成字段，读取方拿到的永远是常量表里的 code。
+      var hasCurrency = item.currency !== undefined && item.currency !== null;
+      var currency = normalizeCurrency(item.currency);
+
       if (repaired) {
         result.repaired += 1;
       }
@@ -1726,6 +1789,9 @@
       }
       if (place !== '') {
         entry.place = place;
+      }
+      if (hasCurrency) {
+        entry.currency = currency;
       }
       result.entries.push(entry);
     }
@@ -1807,13 +1873,14 @@
   /**
    * 校验表单草稿。
    * @param {{amount?: *, category?: string, date?: string, note?: string,
-   *          bookkeeper?: string, mood?: string, weather?: string, place?: string}} draft
+   *          bookkeeper?: string, mood?: string, weather?: string, place?: string,
+   *          currency?: string}} draft
    * @param {Array|{categories?: Array, defaultCategory?: string,
    *          bookkeepers?: Array, defaultBookkeeper?: string}} [options]
    *        分类与记账人列表；缺省时使用默认值。
    * @returns {{ok: boolean, errors: Object, value: null|{amount:number,
    *            category:string, date:string, note:string, bookkeeper?:string,
-   *            mood?:string, weather?:string, place?:string}}}
+   *            mood?:string, weather?:string, place?:string, currency?:string}}}
    */
   function validateDraft(draft, options) {
     var data = draft || {};
@@ -1890,6 +1957,11 @@
       }
     }
 
+    // 币种可选：不传时保持「默认 CNY」语义且不写字段（兼容旧调用），
+    // 传了非法/未知 code 也不阻断提交，降级为 CNY 后写入 value。
+    var hasCurrency = data.currency !== undefined && data.currency !== null;
+    var currency = normalizeCurrency(data.currency);
+
     var ok = Object.keys(errors).length === 0;
     var value = null;
     if (ok) {
@@ -1907,6 +1979,9 @@
       if (place !== '') {
         value.place = place;
       }
+      if (hasCurrency) {
+        value.currency = currency;
+      }
     }
     return {
       ok: ok,
@@ -1917,6 +1992,8 @@
 
   /**
    * 整数分累加。忽略结构不合法的条目。
+   * 注意：本函数不区分币种，只有账本里全是同一种币种时相加才有意义；
+   * 混合币种请改用 sumByCurrency 分组汇总。
    * @param {Array} entries
    * @returns {number}
    */
@@ -1980,6 +2057,52 @@
     });
 
     return { total: total, rows: rows };
+  }
+
+  /**
+   * 按币种分组汇总：每个币种一行，金额仍是整数“分”，不做汇率换算。
+   * 行的顺序固定为 CURRENCIES 常量表顺序（CNY、USD、EUR、HKD、JPY、GBP），
+   * 与记录输入顺序无关；没有记录的币种不出现。缺失或非法币种按 CNY 计入。
+   * @param {Array} entries
+   * @returns {{rows: Array<{currency:string, symbol:string, label:string,
+   *            amount:number, count:number}>, mixed: boolean}}
+   *          mixed 表示是否出现了两种及以上币种（混合时不能直接相加）。
+   */
+  function sumByCurrency(entries) {
+    var sums = Object.create(null);
+    var rows = [];
+
+    if (Array.isArray(entries)) {
+      for (var i = 0; i < entries.length; i++) {
+        var entry = entries[i];
+        if (!entry || !Number.isSafeInteger(entry.amount) || entry.amount <= 0) {
+          continue;
+        }
+        var currency = normalizeCurrency(entry.currency);
+        if (!sums[currency]) {
+          sums[currency] = { currency: currency, amount: 0, count: 0 };
+        }
+        sums[currency].amount += entry.amount;
+        sums[currency].count += 1;
+      }
+    }
+
+    for (var j = 0; j < CURRENCIES.length; j++) {
+      var info = CURRENCIES[j];
+      var sum = sums[info.code];
+      if (!sum) {
+        continue;
+      }
+      rows.push({
+        currency: info.code,
+        symbol: info.symbol,
+        label: info.label,
+        amount: sum.amount,
+        count: sum.count
+      });
+    }
+
+    return { rows: rows, mixed: rows.length > 1 };
   }
 
   /**
@@ -2047,6 +2170,12 @@
     MAX_PLACE_LENGTH: MAX_PLACE_LENGTH,
     UNRECORDED_PLACE_LABEL: UNRECORDED_PLACE_LABEL,
     PLACE_FILTER_UNRECORDED: PLACE_FILTER_UNRECORDED,
+    CURRENCIES: CURRENCIES,
+    CURRENCY_CODES: CURRENCY_CODES,
+    DEFAULT_CURRENCY: DEFAULT_CURRENCY,
+    normalizeCurrency: normalizeCurrency,
+    currencySymbol: currencySymbol,
+    formatCurrency: formatCurrency,
     MAX_AMOUNT_CENTS: MAX_AMOUNT_CENTS,
     MAX_NOTE_LENGTH: MAX_NOTE_LENGTH,
     normalizeCategoryName: normalizeCategoryName,
@@ -2109,6 +2238,7 @@
     validateDraft: validateDraft,
     totalCents: totalCents,
     summarizeByCategory: summarizeByCategory,
+    sumByCurrency: sumByCurrency,
     removeEntryById: removeEntryById,
     insertEntryAt: insertEntryAt
   });

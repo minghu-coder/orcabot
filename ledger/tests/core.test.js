@@ -1966,3 +1966,193 @@ test('saveBookkeepers 写入头像后可由 loadBookkeepers 读回，缺省头�
   assert.deepEqual(legacyLoaded.avatars, {});
   assert.equal(legacy.getItem(Core.BOOKKEEPER_STORAGE_KEY), before, '读取时不改写原始配置');
 });
+
+test('#17 币种常量表：六种 code 与符号固定，未知值一律降级 CNY', () => {
+  assert.deepEqual(Core.CURRENCY_CODES, ['CNY', 'USD', 'EUR', 'HKD', 'JPY', 'GBP']);
+  assert.equal(Core.DEFAULT_CURRENCY, 'CNY');
+
+  const symbols = {};
+  Core.CURRENCIES.forEach((item) => {
+    symbols[item.code] = item.symbol;
+  });
+  assert.deepEqual(symbols, {
+    CNY: '¥',
+    USD: '$',
+    EUR: '€',
+    HKD: 'HK$',
+    JPY: 'JP¥',
+    GBP: '£'
+  });
+  assert.equal(Core.CURRENCIES.length, Core.CURRENCY_CODES.length);
+
+  Core.CURRENCY_CODES.forEach((code) => {
+    assert.equal(Core.normalizeCurrency(code), code);
+  });
+  // 缺省、非字符串、未知 code、大小写不一致都只认常量表，一律 CNY。
+  [null, undefined, '', 'usd', 'RMB', 'CNY ', 7, {}, []].forEach((raw) => {
+    assert.equal(Core.normalizeCurrency(raw), 'CNY', String(raw));
+  });
+  assert.equal(Core.currencySymbol('USD'), '$');
+  assert.equal(Core.currencySymbol('XYZ'), '¥');
+});
+
+test('#17 旧记录没有 currency：读成 CNY，不补字段不计修复，分组与展示按 CNY', () => {
+  const raw = [
+    { id: 'old-1', amount: 123456, category: '餐饮', date: '2026-12-01', note: '' },
+    { id: 'new-1', amount: 2000, category: '交通', date: '2026-12-01', note: '', currency: 'USD' }
+  ];
+  const sanitized = Core.sanitizeEntries(raw, { today: '2026-12-01' });
+  assert.equal(sanitized.repaired, 0, '缺币种不算字段缺失修复');
+  assert.equal(sanitized.dropped, 0);
+  assert.equal('currency' in sanitized.entries[0], false, '旧记录不补字段');
+  assert.equal(sanitized.entries[1].currency, 'USD');
+
+  const summary = Core.sumByCurrency(sanitized.entries);
+  assert.deepEqual(summary.rows.map((row) => row.currency), ['CNY', 'USD']);
+  assert.equal(summary.rows[0].amount, 123456, '缺币种按 CNY 汇总');
+  assert.equal(summary.mixed, true);
+  assert.equal(
+    Core.formatCurrency(sanitized.entries[0].amount, sanitized.entries[0].currency),
+    '¥1,234.56',
+    '缺币种在展示层按 CNY'
+  );
+
+  // 持久化往返后旧记录仍不补字段，也不产生修复提示。
+  const storage = makeStorage();
+  assert.equal(Core.saveEntries(storage, sanitized.entries), true);
+  const loaded = Core.loadEntries(storage, { today: '2026-12-01' });
+  assert.equal(loaded.issue, null);
+  assert.equal('currency' in loaded.entries[0], false);
+  assert.equal(Core.sumByCurrency(loaded.entries).rows[0].currency, 'CNY');
+});
+
+test('#17 非法/未知币种降级为 CNY：清洗与表单校验都不阻断提交', () => {
+  const raw = [
+    { id: 'a', amount: 100, category: '餐饮', date: '2026-12-01', note: '', currency: 'XYZ' },
+    { id: 'b', amount: 200, category: '餐饮', date: '2026-12-01', note: '', currency: 'usd' },
+    { id: 'c', amount: 300, category: '餐饮', date: '2026-12-01', note: '', currency: 123 },
+    { id: 'd', amount: 400, category: '餐饮', date: '2026-12-01', note: '', currency: 'CNY' }
+  ];
+  const sanitized = Core.sanitizeEntries(raw, { today: '2026-12-01' });
+  assert.equal(sanitized.dropped, 0);
+  assert.equal(sanitized.repaired, 0, '非法币种降级不记为字段修复');
+  assert.deepEqual(
+    sanitized.entries.map((item) => item.currency),
+    ['CNY', 'CNY', 'CNY', 'CNY']
+  );
+  const summary = Core.sumByCurrency(sanitized.entries);
+  assert.equal(summary.rows.length, 1);
+  assert.equal(summary.rows[0].currency, 'CNY');
+  assert.equal(summary.rows[0].amount, 1000);
+  assert.equal(summary.rows[0].count, 4);
+
+  const invalid = Core.validateDraft({
+    amount: '10',
+    category: '餐饮',
+    date: '2026-12-01',
+    currency: 'XYZ'
+  });
+  assert.equal(invalid.ok, true);
+  assert.deepEqual(invalid.errors, {});
+  assert.equal(invalid.value.currency, 'CNY');
+
+  const valid = Core.validateDraft({
+    amount: '10',
+    category: '餐饮',
+    date: '2026-12-01',
+    currency: 'HKD'
+  });
+  assert.equal(valid.ok, true);
+  assert.equal(valid.value.currency, 'HKD');
+
+  // 不传币种保持旧调用结构：value 里没有 currency 字段，语义为 CNY。
+  const omitted = Core.validateDraft({ amount: '10', category: '餐饮', date: '2026-12-01' });
+  assert.equal(omitted.ok, true);
+  assert.equal('currency' in omitted.value, false);
+});
+
+test('#17 按币种分组汇总：CNY 与 USD 各一行，顺序稳定且不混加', () => {
+  const entries = [
+    entry(1000, '餐饮', { id: 'u1', currency: 'USD' }),
+    entry(2500, '交通', { id: 'c1', currency: 'CNY' }),
+    entry(500, '购物', { id: 'u2', currency: 'USD' }),
+    entry(700, '住房', { id: 'x1', currency: 'ZZZ' }),
+    entry(0, '餐饮', { id: 'zero' }),
+    { id: 'bad', amount: 12.5, category: '餐饮', date: '2026-12-01' }
+  ];
+  const result = Core.sumByCurrency(entries);
+  assert.deepEqual(result.rows, [
+    { currency: 'CNY', symbol: '¥', label: '人民币', amount: 3200, count: 2 },
+    { currency: 'USD', symbol: '$', label: '美元', amount: 1500, count: 2 }
+  ]);
+  assert.equal(result.mixed, true);
+
+  // 输出顺序跟常量表，不跟输入顺序。
+  assert.deepEqual(
+    Core.sumByCurrency(entries.slice().reverse()).rows.map((row) => row.currency),
+    ['CNY', 'USD']
+  );
+
+  const single = Core.sumByCurrency([entry(1234, '餐饮', { id: 's', currency: 'CNY' })]);
+  assert.equal(single.mixed, false);
+  assert.equal(single.rows.length, 1);
+  assert.equal(single.rows[0].amount, 1234);
+
+  assert.deepEqual(Core.sumByCurrency(null), { rows: [], mixed: false });
+  assert.deepEqual(Core.sumByCurrency([]), { rows: [], mixed: false });
+
+  // totalCents 保留旧语义：不分币种直接相加，只适合单币种账本。
+  assert.equal(Core.totalCents(entries), 4700);
+});
+
+test('#17 formatCurrency：符号前缀、两位小数、千分位，未知 code 降级 CNY', () => {
+  assert.equal(Core.formatCurrency(123456, 'CNY'), '¥1,234.56');
+  assert.equal(Core.formatCurrency(123456, 'USD'), '$1,234.56');
+  assert.equal(Core.formatCurrency(123456, 'EUR'), '€1,234.56');
+  assert.equal(Core.formatCurrency(123456, 'HKD'), 'HK$1,234.56');
+  assert.equal(Core.formatCurrency(123456, 'JPY'), 'JP¥1,234.56', 'JPY 也保留两位小数');
+  assert.equal(Core.formatCurrency(123456, 'GBP'), '£1,234.56');
+  assert.equal(Core.formatCurrency(123456), '¥1,234.56');
+  assert.equal(Core.formatCurrency(123456, 'XYZ'), '¥1,234.56');
+  assert.equal(Core.formatCurrency(0, 'USD'), '$0.00');
+  assert.equal(Core.formatCurrency(5, 'USD'), '$0.05');
+  assert.equal(Core.formatCurrency(Number.NaN, 'USD'), '$0.00');
+});
+
+test('#17 币种不改变金额解析与整数分存储：旧规则逐项一致', () => {
+  assert.deepEqual(Core.parseAmountToCents('12.34'), { ok: true, cents: 1234 });
+  assert.deepEqual(Core.parseAmountToCents('0.1'), { ok: true, cents: 10 });
+  assert.equal(Core.parseAmountToCents('1.005').code, 'too-many-decimals');
+  assert.equal(Core.parseAmountToCents('1e3').code, 'invalid');
+
+  const bad = Core.validateDraft({
+    amount: '1.005',
+    category: '餐饮',
+    date: '2026-12-01',
+    currency: 'USD'
+  });
+  assert.equal(bad.ok, false);
+  assert.equal(bad.errors.amount, 'too-many-decimals');
+
+  const good = Core.validateDraft({
+    amount: '1234.56',
+    category: '餐饮',
+    date: '2026-12-01',
+    currency: 'USD'
+  });
+  assert.equal(good.ok, true);
+  assert.equal(good.value.amount, 123456, '仍然落到整数分');
+  assert.equal(good.value.currency, 'USD');
+
+  // 币种与整数分一起持久化往返，与旧记录混合也不影响解析结果。
+  const storage = makeStorage();
+  const entries = [
+    entry(123456, '餐饮', { id: 'a', currency: 'USD' }),
+    entry(1000, '餐饮', { id: 'b' })
+  ];
+  assert.equal(Core.saveEntries(storage, entries), true);
+  const loaded = Core.loadEntries(storage, { today: '2026-12-01' });
+  assert.equal(loaded.issue, null);
+  assert.deepEqual(loaded.entries, entries);
+  assert.equal(Core.totalCents(loaded.entries), 124456);
+});
