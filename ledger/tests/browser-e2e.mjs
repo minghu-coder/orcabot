@@ -272,6 +272,8 @@ const SNAPSHOT_EXPRESSION = `(() => {
       note: node.querySelector('.entry-note').textContent,
       bookkeeper: node.dataset.bookkeeper || '',
       bookkeeperText: node.querySelector('.entry-bookkeeper') ? node.querySelector('.entry-bookkeeper').textContent : '',
+      bookkeeperAvatar: node.dataset.bookkeeperAvatar || '',
+      bookkeeperAvatarText: node.querySelector('.entry-avatar') ? node.querySelector('.entry-avatar').textContent : '',
       mood: node.dataset.mood || '',
       moodText: node.querySelector('.entry-mood') ? node.querySelector('.entry-mood').textContent : '',
       weather: node.dataset.weather || '',
@@ -388,14 +390,27 @@ const SNAPSHOT_EXPRESSION = `(() => {
         usage: row.querySelector('.category-usage') ? row.querySelector('.category-usage').textContent : '',
         isDefault: !!row.querySelector('.category-badge'),
         editing: !!row.querySelector('.rename-input'),
-        error: errorNode && !errorNode.hidden ? errorNode.textContent : ''
+        error: errorNode && !errorNode.hidden ? errorNode.textContent : '',
+        avatar: row.querySelector('.avatar-select') ? row.querySelector('.avatar-select').value : '',
+        avatarEmoji: row.querySelector('.avatar-badge') ? row.querySelector('.avatar-badge').textContent : '',
+        avatarLabel: row.querySelector('.avatar-select')
+          ? row.querySelector('.avatar-select').getAttribute('aria-label')
+          : null,
+        avatarOptions: row.querySelector('.avatar-select')
+          ? Array.from(row.querySelector('.avatar-select').options).map((option) => option.value)
+          : [],
+        avatarOptionTexts: row.querySelector('.avatar-select')
+          ? Array.from(row.querySelector('.avatar-select').options).map((option) => option.textContent)
+          : []
       };
     }),
     bookkeeperError: {
       hidden: document.getElementById('bookkeeper-error').hidden,
       text: document.getElementById('bookkeeper-error').textContent
     },
-    bookkeeperStored: localStorage.getItem(window.LedgerCore.BOOKKEEPER_STORAGE_KEY)
+    bookkeeperStored: localStorage.getItem(window.LedgerCore.BOOKKEEPER_STORAGE_KEY),
+    avatarValues: window.LedgerCore.AVATAR_VALUES.slice(),
+    avatarEmojis: window.LedgerCore.AVATARS.map((avatar) => avatar.emoji)
   };
 })()`;
 
@@ -468,6 +483,20 @@ async function renameBookkeeper(cdp, from, to) {
     input.value = ${JSON.stringify(to)};
     const row = input.closest('.bookkeeper-row');
     row.querySelector('button[data-action="save"]').click();
+    return true;
+  })()`);
+}
+
+async function selectBookkeeperAvatar(cdp, name, value) {
+  await cdp.evaluate(`(() => {
+    const row = Array.from(document.querySelectorAll('#bookkeeper-list .bookkeeper-row')).find(
+      (node) => node.dataset.bookkeeper === ${JSON.stringify(name)}
+    );
+    if (!row) throw new Error('未找到记账人行：' + ${JSON.stringify(name)});
+    const select = row.querySelector('.avatar-select');
+    if (!select) throw new Error('未找到头像选择框：' + ${JSON.stringify(name)});
+    select.value = ${JSON.stringify(value)};
+    select.dispatchEvent(new Event('change', { bubbles: true }));
     return true;
   })()`);
 }
@@ -2984,6 +3013,220 @@ async function main() {
       view.rows.find((row) => row.amountCents === 300).placeText === '移动端',
       view.rows.map((row) => row.placeText).join(',')
     );
+    await cdp.send('Emulation.clearDeviceMetricsOverride');
+
+    await cdp.evaluate(`(() => {
+      localStorage.clear();
+      localStorage.setItem(
+        window.LedgerCore.BOOKKEEPER_STORAGE_KEY,
+        JSON.stringify({ version: 1, bookkeepers: ['我', '小明'], default: '我' })
+      );
+      return true;
+    })()`);
+    await reloadPage(cdp);
+    view = await snapshot(cdp);
+    check(
+      '头像注册表固定 8 项且内部值唯一',
+      view.avatarValues.length === 8 &&
+        new Set(view.avatarValues).size === 8 &&
+        view.avatarValues.join(',') === 'fox,cat,dog,panda,rabbit,bear,koala,tiger',
+      view.avatarValues.join(',')
+    );
+    const defaultMe = await cdp.evaluate("window.LedgerCore.defaultAvatarFor('我')");
+    const defaultMeEmoji = view.avatarEmojis[view.avatarValues.indexOf(defaultMe)];
+
+    await openSettings(cdp);
+    await openBookkeeperTab(cdp);
+    view = await snapshot(cdp);
+    let meRow = view.settingsBookkeepers.find((row) => row.name === '我');
+    check(
+      '设置里每行显示按名字分配的默认头像并提供选择框',
+      !!meRow &&
+        meRow.avatar === defaultMe &&
+        meRow.avatarEmoji === defaultMeEmoji &&
+        meRow.avatarEmoji !== '',
+      meRow && meRow.avatar + '/' + meRow.avatarEmoji
+    );
+    check(
+      '头像选择框带记账人名字的无障碍标签',
+      !!meRow && meRow.avatarLabel === '记账人「我」的头像',
+      meRow && meRow.avatarLabel
+    );
+    check(
+      '头像选择框提供全部固定选项',
+      !!meRow &&
+        meRow.avatarOptions.join(',') === 'fox,cat,dog,panda,rabbit,bear,koala,tiger' &&
+        meRow.avatarOptionTexts[0] === '🦊 狐狸',
+      meRow && meRow.avatarOptionTexts.join(',')
+    );
+
+    await selectBookkeeperAvatar(cdp, '我', 'fox');
+    await selectBookkeeperAvatar(cdp, '小明', 'cat');
+    view = await snapshot(cdp);
+    meRow = view.settingsBookkeepers.find((row) => row.name === '我');
+    const mingRow = view.settingsBookkeepers.find((row) => row.name === '小明');
+    check(
+      '改头像后设置行立即显示对应 emoji',
+      !!meRow &&
+        meRow.avatar === 'fox' &&
+        meRow.avatarEmoji === '🦊' &&
+        !!mingRow &&
+        mingRow.avatar === 'cat' &&
+        mingRow.avatarEmoji === '🐱',
+      (meRow && meRow.avatarEmoji) + '/' + (mingRow && mingRow.avatarEmoji)
+    );
+    check(
+      '头像以内部值写入记账人配置',
+      JSON.stringify(JSON.parse(view.bookkeeperStored).avatars) ===
+        JSON.stringify({ 我: 'fox', 小明: 'cat' }),
+      view.bookkeeperStored
+    );
+    await closeSettings(cdp);
+
+    await addEntry(cdp, '10.00', '餐饮', '我的早饭', '我');
+    await addEntry(cdp, '20.00', '交通', '小明的地铁', '小明');
+    view = await snapshot(cdp);
+    const myDetailRow = view.rows.find((row) => row.amountCents === 1000);
+    const mingDetailRow = view.rows.find((row) => row.amountCents === 2000);
+    check(
+      '明细行在记账人前显示头像并带 data-bookkeeper-avatar',
+      !!myDetailRow &&
+        myDetailRow.bookkeeper === '我' &&
+        myDetailRow.bookkeeperAvatar === 'fox' &&
+        myDetailRow.bookkeeperAvatarText === '🦊' &&
+        !!mingDetailRow &&
+        mingDetailRow.bookkeeperAvatar === 'cat' &&
+        mingDetailRow.bookkeeperAvatarText === '🐱',
+      (myDetailRow && myDetailRow.bookkeeperAvatarText) + '/' + (mingDetailRow && mingDetailRow.bookkeeperAvatarText)
+    );
+
+    await reloadPage(cdp);
+    view = await snapshot(cdp);
+    check(
+      '刷新后明细头像仍在',
+      view.rows.find((row) => row.amountCents === 1000).bookkeeperAvatar === 'fox' &&
+        view.rows.find((row) => row.amountCents === 2000).bookkeeperAvatar === 'cat',
+      view.rows.map((row) => row.amountCents + ':' + row.bookkeeperAvatar).join(',')
+    );
+    check(
+      '刷新后配置头像仍在',
+      JSON.parse(view.bookkeeperStored).avatars.我 === 'fox' &&
+        JSON.parse(view.bookkeeperStored).avatars.小明 === 'cat',
+      view.bookkeeperStored
+    );
+
+    await openSettings(cdp);
+    await openBookkeeperTab(cdp);
+    await renameBookkeeper(cdp, '小明', '小刚');
+    view = await snapshot(cdp);
+    const renamedAvatarRow = view.settingsBookkeepers.find((row) => row.name === '小刚');
+    check(
+      '改名后头像跟着搬到新名字',
+      !!renamedAvatarRow && renamedAvatarRow.avatar === 'cat' && renamedAvatarRow.avatarEmoji === '🐱',
+      renamedAvatarRow && renamedAvatarRow.avatar
+    );
+    check(
+      '改名后配置里头像键也随之更新',
+      JSON.parse(view.bookkeeperStored).avatars.小刚 === 'cat' &&
+        !('小明' in JSON.parse(view.bookkeeperStored).avatars),
+      view.bookkeeperStored
+    );
+    check(
+      '改名后明细行头像跟着走',
+      view.rows.some(
+        (row) => row.amountCents === 2000 && row.bookkeeper === '小刚' && row.bookkeeperAvatar === 'cat'
+      ),
+      view.rows.map((row) => row.amountCents + ':' + row.bookkeeper + ':' + row.bookkeeperAvatar).join(',')
+    );
+
+    await addBookkeeper(cdp, '临时');
+    await selectBookkeeperAvatar(cdp, '临时', 'panda');
+    view = await snapshot(cdp);
+    check(
+      '新增记账人可选择头像并写入配置',
+      JSON.parse(view.bookkeeperStored).avatars.临时 === 'panda',
+      view.bookkeeperStored
+    );
+    await clickBookkeeperAction(cdp, '临时', 'delete');
+    view = await snapshot(cdp);
+    check(
+      '删除记账人后配置里不再有该头像',
+      !('临时' in JSON.parse(view.bookkeeperStored).avatars) &&
+        !view.settingsBookkeepers.some((row) => row.name === '临时'),
+      view.bookkeeperStored
+    );
+    await closeSettings(cdp);
+
+    const legacyAvatarEntries = [
+      { id: 'old-avatar', amount: 1234, category: '餐饮', date: '2026-12-01', note: '旧记录' },
+      { id: 'new-avatar', amount: 1000, category: '交通', date: '2026-12-01', note: '新记录', bookkeeper: '我' }
+    ];
+    await cdp.evaluate(`(() => {
+      localStorage.setItem(
+        window.LedgerCore.STORAGE_KEY,
+        ${JSON.stringify(JSON.stringify(legacyAvatarEntries))}
+      );
+      return true;
+    })()`);
+    await reloadPage(cdp);
+    view = await snapshot(cdp);
+    const oldAvatarRow = view.rows.find((row) => row.id === 'old-avatar');
+    check(
+      '旧记录没有记账人时显示中性头像',
+      !!oldAvatarRow &&
+        oldAvatarRow.bookkeeperAvatarText === '👤' &&
+        oldAvatarRow.bookkeeperAvatar === '' &&
+        oldAvatarRow.bookkeeperText === '未指定',
+      oldAvatarRow && oldAvatarRow.bookkeeperAvatarText + '/' + oldAvatarRow.bookkeeperText
+    );
+    check('中性头像不写进存储', view.stored === JSON.stringify(legacyAvatarEntries), view.stored);
+    check('旧记录加载不提示数据修复', !view.bannerVisible, view.bannerText);
+    check(
+      '有记账人的记录仍显示配置头像',
+      view.rows.find((row) => row.id === 'new-avatar').bookkeeperAvatar === 'fox',
+      view.rows.map((row) => row.id + ':' + row.bookkeeperAvatar).join(',')
+    );
+
+    await cdp.send('Emulation.setDeviceMetricsOverride', {
+      width: 420,
+      height: 900,
+      deviceScaleFactor: 1,
+      mobile: true
+    });
+    await openSettings(cdp);
+    await openBookkeeperTab(cdp);
+    await delay(100);
+    const mobileAvatarView = await cdp.evaluate(`(() => {
+      const dialog = document.getElementById('settings-dialog');
+      const rect = dialog.getBoundingClientRect();
+      const select = document.querySelector('#bookkeeper-list .bookkeeper-row .avatar-select');
+      const selectRect = select ? select.getBoundingClientRect() : null;
+      return {
+        open: !document.getElementById('settings-backdrop').hidden,
+        width: rect.width,
+        selectWidth: selectRect ? selectRect.width : 0,
+        selectHeight: selectRect ? selectRect.height : 0,
+        avatarTexts: Array.from(document.querySelectorAll('#entry-list .entry-avatar')).map(
+          (node) => node.textContent
+        ),
+        scrollWidth: document.documentElement.scrollWidth
+      };
+    })()`);
+    check(
+      '420px 移动端头像设置可用',
+      mobileAvatarView.open &&
+        mobileAvatarView.width <= 420 &&
+        mobileAvatarView.selectWidth > 0 &&
+        mobileAvatarView.selectHeight > 0 &&
+        mobileAvatarView.avatarTexts.length === 2,
+      JSON.stringify(mobileAvatarView)
+    );
+    check(
+      '420px 移动端头像不造成横向溢出',
+      mobileAvatarView.scrollWidth <= 421,
+      mobileAvatarView.scrollWidth
+    );
+    await closeSettings(cdp);
     await cdp.send('Emulation.clearDeviceMetricsOverride');
 
     check('页面无未捕获异常', pageErrors.length === 0, pageErrors.join(' | '));
