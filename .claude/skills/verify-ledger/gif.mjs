@@ -6,6 +6,28 @@ const GIF_HEADER = Buffer.from('GIF89a', 'ascii');
 
 const BAYER_4X4 = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
 
+// 3-3-2 调色板：红绿各 8 级、蓝 4 级。索引布局与调色板表共用这些常量。
+const PALETTE_SHIFT = { r: 5, g: 5, b: 6 };
+const PALETTE_BITS = { r: 3, g: 3, b: 2 };
+const PALETTE_INDEX_SHIFT = { r: 5, g: 2, b: 0 };
+const DITHER_STEP = { r: 32, g: 32, b: 64 };
+const PALETTE_SCALE = { r: 36, g: 36, b: 85 };
+
+function paletteIndex(r, g, b) {
+  const red = ((r >> PALETTE_SHIFT.r) & ((1 << PALETTE_BITS.r) - 1)) << PALETTE_INDEX_SHIFT.r;
+  const green = ((g >> PALETTE_SHIFT.g) & ((1 << PALETTE_BITS.g) - 1)) << PALETTE_INDEX_SHIFT.g;
+  const blue = ((b >> PALETTE_SHIFT.b) & ((1 << PALETTE_BITS.b) - 1)) << PALETTE_INDEX_SHIFT.b;
+  return red | green | blue;
+}
+
+function paletteColor(index) {
+  return [
+    ((index >> PALETTE_INDEX_SHIFT.r) & ((1 << PALETTE_BITS.r) - 1)) * PALETTE_SCALE.r,
+    ((index >> PALETTE_INDEX_SHIFT.g) & ((1 << PALETTE_BITS.g) - 1)) * PALETTE_SCALE.g,
+    ((index >> PALETTE_INDEX_SHIFT.b) & ((1 << PALETTE_BITS.b) - 1)) * PALETTE_SCALE.b
+  ];
+}
+
 function paeth(left, up, upLeft) {
   const p = left + up - upLeft;
   const pa = Math.abs(p - left);
@@ -82,7 +104,7 @@ function decodePng(buffer) {
     throw new Error('PNG 像素数据不完整：期望 ' + expected + ' 字节，实际 ' + raw.length);
   }
 
-  const out = Buffer.alloc(width * height * 4);
+  const out = Buffer.alloc(width * height * 3);
   const line = Buffer.alloc(stride);
   const prev = Buffer.alloc(stride);
 
@@ -118,14 +140,13 @@ function decodePng(buffer) {
       line[x] = decoded & 0xff;
     }
 
-    const outRow = y * width * 4;
+    const outRow = y * width * 3;
     for (let x = 0; x < width; x += 1) {
       const src = x * channels;
-      const dst = outRow + x * 4;
+      const dst = outRow + x * 3;
       out[dst] = line[src];
       out[dst + 1] = line[src + 1];
       out[dst + 2] = line[src + 2];
-      out[dst + 3] = channels === 4 ? line[src + 3] : 255;
     }
     prev.set(line);
   }
@@ -133,7 +154,7 @@ function decodePng(buffer) {
   return { width, height, data: out };
 }
 
-function downscale(rgba, width, height, scale) {
+function downscale(rgb, width, height, scale) {
   const targetWidth = Math.max(1, Math.round(width * scale));
   const targetHeight = Math.max(1, Math.round(height * scale));
   const out = Buffer.alloc(targetWidth * targetHeight * 3);
@@ -149,12 +170,12 @@ function downscale(rgba, width, height, scale) {
       let b = 0;
       let count = 0;
       for (let sy = sourceY0; sy < sourceY1; sy += 1) {
-        const rowOffset = sy * width * 4;
+        const rowOffset = sy * width * 3;
         for (let sx = sourceX0; sx < sourceX1; sx += 1) {
-          const index = rowOffset + sx * 4;
-          r += rgba[index];
-          g += rgba[index + 1];
-          b += rgba[index + 2];
+          const index = rowOffset + sx * 3;
+          r += rgb[index];
+          g += rgb[index + 1];
+          b += rgb[index + 2];
           count += 1;
         }
       }
@@ -174,10 +195,10 @@ function quantize(rgb, width, height) {
   for (let y = 0; y < height; y += 1) {
     for (let x = 0; x < width; x += 1) {
       const threshold = (BAYER_4X4[((y & 3) << 2) | (x & 3)] + 0.5) / 16 - 0.5;
-      const r = clampByte(rgb[source] + threshold * 32);
-      const g = clampByte(rgb[source + 1] + threshold * 32);
-      const b = clampByte(rgb[source + 2] + threshold * 64);
-      indices[y * width + x] = ((r >> 5) << 5) | ((g >> 5) << 2) | (b >> 6);
+      const r = clampByte(rgb[source] + threshold * DITHER_STEP.r);
+      const g = clampByte(rgb[source + 1] + threshold * DITHER_STEP.g);
+      const b = clampByte(rgb[source + 2] + threshold * DITHER_STEP.b);
+      indices[y * width + x] = paletteIndex(r, g, b);
       source += 3;
     }
   }
@@ -197,9 +218,10 @@ function clampByte(value) {
 function buildPalette() {
   const palette = Buffer.alloc(256 * 3);
   for (let i = 0; i < 256; i += 1) {
-    palette[i * 3] = ((i >> 5) & 7) * 36;
-    palette[i * 3 + 1] = ((i >> 2) & 7) * 36;
-    palette[i * 3 + 2] = (i & 3) * 85;
+    const color = paletteColor(i);
+    palette[i * 3] = color[0];
+    palette[i * 3 + 1] = color[1];
+    palette[i * 3 + 2] = color[2];
   }
   return palette;
 }
