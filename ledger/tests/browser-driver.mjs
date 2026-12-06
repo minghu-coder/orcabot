@@ -271,8 +271,11 @@ export async function startBrowser(chromePath, profileDir, options = {}) {
  * Windows 上等 taskkill 退出后重试删除，避免 Chrome 仍占用目录而留下垃圾。
  * @param {import('node:child_process').ChildProcess|null} child
  * @param {string} profileDir
+ * @param {{rmSync?: Function, delay?: Function}} [hooks] 仅测试用：替换删目录与等待实现
  */
-export async function stopBrowser(child, profileDir) {
+export async function stopBrowser(child, profileDir, hooks = {}) {
+  const removeDir = hooks.rmSync || rmSync;
+  const wait = hooks.delay || delay;
   if (child && !child.killed) {
     if (process.platform === 'win32') {
       await new Promise((done) => {
@@ -290,10 +293,10 @@ export async function stopBrowser(child, profileDir) {
   }
   for (let attempt = 0; attempt < 20; attempt += 1) {
     try {
-      rmSync(profileDir, { recursive: true, force: true });
+      removeDir(profileDir, { recursive: true, force: true });
       return;
     } catch (error) {
-      await delay(100);
+      await wait(100);
     }
   }
 }
