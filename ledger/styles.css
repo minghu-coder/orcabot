@@ -929,6 +929,7 @@ select[aria-invalid="true"]:focus {
 
 .settings-tabs {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
   margin-bottom: 14px;
   padding: 3px;
@@ -1163,6 +1164,23 @@ select[aria-invalid="true"]:focus {
   color: var(--faint);
   font-size: 0.72rem;
   line-height: 1.4;
+}
+
+/* 语言卡片沿用皮肤卡片的外观，用一个小徽标代替配色预览。 */
+
+.lang-code {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 34px;
+  height: 22px;
+  padding: 0 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: 7px;
+  color: var(--accent-text);
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
 }
 
 /* ---------- 明细筛选 ---------- */
