@@ -1317,6 +1317,147 @@
     return next;
   }
 
+  // 皮肤是纯外观设置：固定清单，存稳定的内部值，切换后整页立即生效。
+  // 皮肤只决定颜色与配色方案（color-scheme），不影响任何账本数据。
+  var SKIN_STORAGE_KEY = 'orcabot.ledger.skin.v1';
+  var SKIN_STORAGE_VERSION = 1;
+
+  var SKINS = Object.freeze([
+    Object.freeze({
+      value: 'ink',
+      label: '墨夜',
+      description: '深色，默认皮肤',
+      scheme: 'dark',
+      themeColor: '#0a0d12',
+      preview: Object.freeze({ bg: '#0a0d12', panel: '#161d26', accent: '#4c9aff' })
+    }),
+    Object.freeze({
+      value: 'paper',
+      label: '纸白',
+      description: '明亮纸面，清晰配色',
+      scheme: 'light',
+      themeColor: '#f6f3ed',
+      preview: Object.freeze({ bg: '#f6f3ed', panel: '#ffffff', accent: '#2f7df6' })
+    }),
+    Object.freeze({
+      value: 'matcha',
+      label: '抹茶',
+      description: '柔和绿色纸面',
+      scheme: 'light',
+      themeColor: '#eef3ea',
+      preview: Object.freeze({ bg: '#eef3ea', panel: '#fbfdf9', accent: '#3f9d63' })
+    }),
+    Object.freeze({
+      value: 'sakura',
+      label: '樱花',
+      description: '淡粉纸面',
+      scheme: 'light',
+      themeColor: '#fbf0f2',
+      preview: Object.freeze({ bg: '#fbf0f2', panel: '#fffdfd', accent: '#d95c8a' })
+    })
+  ]);
+  var SKIN_VALUES = Object.freeze(
+    SKINS.map(function (skin) {
+      return skin.value;
+    })
+  );
+  // 旧数据没有皮肤配置、以及非法/未知值都按默认皮肤「墨夜」处理。
+  var DEFAULT_SKIN = 'ink';
+
+  /**
+   * 把任意来源的皮肤值规范化为内部值。
+   * @param {*} raw
+   * @returns {string} ink | paper | matcha | sakura | ''
+   */
+  function normalizeSkin(raw) {
+    if (typeof raw !== 'string') {
+      return '';
+    }
+    var value = raw.trim();
+    return SKIN_VALUES.indexOf(value) >= 0 ? value : '';
+  }
+
+  /**
+   * 取皮肤的完整描述（标签、配色方案、预览色）；未知值按默认皮肤。
+   * @param {*} raw
+   * @returns {{value: string, label: string, description: string, scheme: string,
+   *            themeColor: string, preview: Object}}
+   */
+  function skinInfo(raw) {
+    var value = normalizeSkin(raw);
+    for (var i = 0; i < SKINS.length; i++) {
+      if (SKINS[i].value === value) {
+        return SKINS[i];
+      }
+    }
+    return SKINS[0];
+  }
+
+  /**
+   * 清洗任意来源的皮肤配置。任何结构问题都回退默认皮肤，绝不抛错。
+   * @param {*} raw
+   * @returns {{skin: string, issue: null|'invalid'}}
+   */
+  function sanitizeSkin(raw) {
+    if (isPlainObject(raw) && raw.version === SKIN_STORAGE_VERSION) {
+      var value = normalizeSkin(raw.skin);
+      if (value !== '') {
+        return { skin: value, issue: null };
+      }
+    }
+    return { skin: DEFAULT_SKIN, issue: 'invalid' };
+  }
+
+  /**
+   * 从 localStorage 读取皮肤配置，任何异常都降级为默认皮肤。
+   * @param {{getItem: function}} storage
+   * @returns {{skin: string, issue: null|'corrupt'|'invalid'|'unavailable'}}
+   */
+  function loadSkin(storage) {
+    if (!storage || typeof storage.getItem !== 'function') {
+      return { skin: DEFAULT_SKIN, issue: 'unavailable' };
+    }
+
+    var text;
+    try {
+      text = storage.getItem(SKIN_STORAGE_KEY);
+    } catch (error) {
+      return { skin: DEFAULT_SKIN, issue: 'unavailable' };
+    }
+
+    if (text === null || text === undefined || text === '') {
+      return { skin: DEFAULT_SKIN, issue: null };
+    }
+
+    var parsed;
+    try {
+      parsed = JSON.parse(text);
+    } catch (error) {
+      return { skin: DEFAULT_SKIN, issue: 'corrupt' };
+    }
+
+    return sanitizeSkin(parsed);
+  }
+
+  /**
+   * 写入皮肤配置；存储不可用、配额不足或皮肤值非法时返回 false，不抛错。
+   * @param {{setItem: function}} storage
+   * @param {*} skin
+   * @returns {boolean}
+   */
+  function saveSkin(storage, skin) {
+    var value = normalizeSkin(skin);
+    if (!value || !storage || typeof storage.setItem !== 'function') {
+      return false;
+    }
+    try {
+      storage.setItem(SKIN_STORAGE_KEY, JSON.stringify({ version: SKIN_STORAGE_VERSION, skin: value }));
+      return true;
+    } catch (error) {
+      return false;
+    }
+  }
+
   /**
    * 把任意来源的心情值规范化为内部值；缺失、非法值一律返回空字符串（未记录）。
    * @param {*} raw
@@ -2215,6 +2356,16 @@
     setBookkeeperAvatar: setBookkeeperAvatar,
     renameBookkeeperAvatar: renameBookkeeperAvatar,
     removeBookkeeperAvatar: removeBookkeeperAvatar,
+    SKIN_STORAGE_KEY: SKIN_STORAGE_KEY,
+    SKIN_STORAGE_VERSION: SKIN_STORAGE_VERSION,
+    SKINS: SKINS,
+    SKIN_VALUES: SKIN_VALUES,
+    DEFAULT_SKIN: DEFAULT_SKIN,
+    normalizeSkin: normalizeSkin,
+    skinInfo: skinInfo,
+    sanitizeSkin: sanitizeSkin,
+    loadSkin: loadSkin,
+    saveSkin: saveSkin,
     normalizeMood: normalizeMood,
     moodLabel: moodLabel,
     filterEntriesByMood: filterEntriesByMood,

@@ -300,6 +300,15 @@ const SNAPSHOT_EXPRESSION = `(() => {
     storedEntries: localStorage.getItem(window.LedgerCore.STORAGE_KEY),
     storedCategories: localStorage.getItem(window.LedgerCore.CATEGORY_STORAGE_KEY),
     storedBookkeepers: localStorage.getItem(window.LedgerCore.BOOKKEEPER_STORAGE_KEY),
+    storedSkin: localStorage.getItem(window.LedgerCore.SKIN_STORAGE_KEY),
+    skin: document.documentElement.dataset.skin || '',
+    skinScheme: getComputedStyle(document.documentElement).colorScheme,
+    skinBg: getComputedStyle(document.documentElement).getPropertyValue('--bg').trim(),
+    skinCards: Array.from(document.querySelectorAll('#skin-list .skin-option')).map((card) => ({
+      value: card.dataset.skinChoice,
+      label: (card.querySelector('.skin-option-name').firstChild || {}).nodeValue || '',
+      active: card.classList.contains('is-active')
+    })),
     emptyVisible: !q('empty-state').hidden,
     statsEmptyVisible: !q('stats-empty').hidden,
     banner: { visible: !q('banner').hidden, text: q('banner-text').textContent },
@@ -467,6 +476,15 @@ class Context {
     })()`);
   }
 
+  async selectSkin(value) {
+    await this.cdp.evaluate(`(() => {
+      const card = document.querySelector(${json('#skin-list .skin-option[data-skin-choice="' + value + '"]')});
+      if (!card) throw new Error('未找到皮肤卡片：' + ${json(String(value))});
+      card.click();
+      return true;
+    })()`);
+  }
+
   async openSettings() {
     await this.cdp.evaluate("(() => { document.getElementById('settings-open').click(); return true; })()");
   }
@@ -476,7 +494,11 @@ class Context {
   }
 
   async tab(name) {
-    const id = name === 'bookkeepers' ? 'tab-bookkeepers' : 'tab-categories';
+    const ids = { categories: 'tab-categories', bookkeepers: 'tab-bookkeepers', skins: 'tab-skins' };
+    const id = ids[name];
+    if (!id) {
+      throw new Error('未知设置页签：' + name);
+    }
     await this.cdp.evaluate(`(() => { document.getElementById(${json(id)}).click(); return true; })()`);
   }
 

@@ -101,8 +101,11 @@
     settingsHint: document.getElementById('settings-hint'),
     tabCategories: document.getElementById('tab-categories'),
     tabBookkeepers: document.getElementById('tab-bookkeepers'),
+    tabSkins: document.getElementById('tab-skins'),
     categoryPanel: document.getElementById('category-panel'),
     bookkeeperPanel: document.getElementById('bookkeeper-panel'),
+    skinPanel: document.getElementById('skin-panel'),
+    skinList: document.getElementById('skin-list'),
     categoryAddForm: document.getElementById('category-add-form'),
     newCategory: document.getElementById('new-category'),
     categoryError: document.getElementById('category-error'),
@@ -121,6 +124,7 @@
     bookkeepers: Core.DEFAULT_BOOKKEEPERS.slice(),
     defaultBookkeeper: Core.DEFAULT_BOOKKEEPER,
     avatars: {},
+    skin: Core.DEFAULT_SKIN,
     filter: '',
     filterBookkeeper: '',
     filterMood: '',
@@ -200,6 +204,81 @@
       showBanner('无法保存记账人设置（可能空间已满或被浏览器限制），记账人改动可能在刷新后丢失。', 'error');
     }
     return ok;
+  }
+
+  function persistSkin() {
+    if (!state.storage) {
+      return false;
+    }
+    var ok = Core.saveSkin(state.storage, state.skin);
+    if (!ok) {
+      showBanner('无法保存皮肤设置（可能空间已满或被浏览器限制），皮肤改动可能在刷新后丢失。', 'error');
+    }
+    return ok;
+  }
+
+  /**
+   * 应用皮肤：切换根节点的 data-skin，并同步浏览器配色方案与主题色。
+   * 未知或非法值一律回退默认皮肤。
+   * @param {*} raw
+   * @returns {string} 实际生效的皮肤内部值
+   */
+  function applySkin(raw) {
+    var info = Core.skinInfo(raw);
+    state.skin = info.value;
+    document.documentElement.dataset.skin = info.value;
+
+    var schemeMeta = document.querySelector('meta[name="color-scheme"]');
+    if (schemeMeta) {
+      schemeMeta.content = info.scheme;
+    }
+    var themeMeta = document.querySelector('meta[name="theme-color"]');
+    if (themeMeta) {
+      themeMeta.content = info.themeColor;
+    }
+    renderSkinList();
+    return state.skin;
+  }
+
+  function renderSkinList() {
+    elements.skinList.textContent = '';
+    Core.SKINS.forEach(function (skin) {
+      var button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'skin-option';
+      button.dataset.skinChoice = skin.value;
+      var active = skin.value === state.skin;
+      button.classList.toggle('is-active', active);
+      button.setAttribute('aria-pressed', active ? 'true' : 'false');
+
+      var swatch = el('span', 'skin-swatch');
+      [skin.preview.bg, skin.preview.panel, skin.preview.accent].forEach(function (color) {
+        var dot = el('span');
+        dot.style.background = color;
+        swatch.appendChild(dot);
+      });
+      button.appendChild(swatch);
+
+      var name = el('span', 'skin-option-name', skin.label);
+      name.appendChild(el('span', 'skin-option-state', '使用中'));
+      button.appendChild(name);
+      button.appendChild(el('span', 'skin-option-desc', skin.description));
+
+      button.addEventListener('click', function () {
+        selectSkin(skin.value);
+      });
+      elements.skinList.appendChild(button);
+    });
+  }
+
+  function selectSkin(value) {
+    var normalized = Core.normalizeSkin(value);
+    if (normalized === '' || normalized === state.skin) {
+      return;
+    }
+    applySkin(normalized);
+    persistSkin();
+    showToast('已切换皮肤为「' + Core.skinInfo(normalized).label + '」', null);
   }
 
   function categoryButton(action, text, className) {
@@ -302,6 +381,7 @@
     setBookkeeperAddError('');
     renderCategoryList();
     renderBookkeeperList();
+    renderSkinList();
     elements.settingsBackdrop.hidden = false;
     switchSettingsTab('categories');
   }
@@ -552,21 +632,30 @@
   }
 
   function switchSettingsTab(tab) {
-    state.settingsTab = tab === 'bookkeepers' ? 'bookkeepers' : 'categories';
+    state.settingsTab = tab === 'bookkeepers' || tab === 'skins' ? tab : 'categories';
+    var showCategories = state.settingsTab === 'categories';
     var showBookkeepers = state.settingsTab === 'bookkeepers';
+    var showSkins = state.settingsTab === 'skins';
 
-    elements.tabCategories.classList.toggle('is-active', !showBookkeepers);
+    elements.tabCategories.classList.toggle('is-active', showCategories);
     elements.tabBookkeepers.classList.toggle('is-active', showBookkeepers);
-    elements.tabCategories.setAttribute('aria-selected', showBookkeepers ? 'false' : 'true');
+    elements.tabSkins.classList.toggle('is-active', showSkins);
+    elements.tabCategories.setAttribute('aria-selected', showCategories ? 'true' : 'false');
     elements.tabBookkeepers.setAttribute('aria-selected', showBookkeepers ? 'true' : 'false');
-    elements.categoryPanel.hidden = showBookkeepers;
+    elements.tabSkins.setAttribute('aria-selected', showSkins ? 'true' : 'false');
+    elements.categoryPanel.hidden = !showCategories;
     elements.bookkeeperPanel.hidden = !showBookkeepers;
+    elements.skinPanel.hidden = !showSkins;
 
     if (showBookkeepers) {
       elements.settingsTitle.textContent = '记账人管理';
       elements.settingsHint.textContent =
         '名称 1–12 个字符，最多 50 个记账人，不能重名；有记录使用的记账人不能删除，至少保留 1 个。';
       elements.newBookkeeper.focus();
+    } else if (showSkins) {
+      elements.settingsTitle.textContent = '皮肤设置';
+      elements.settingsHint.textContent = '选择一套界面皮肤，点击立即生效；偏好保存在本机浏览器。';
+      renderSkinList();
     } else {
       elements.settingsTitle.textContent = '分类管理';
       elements.settingsHint.textContent =
@@ -1276,12 +1365,13 @@
     showToast('已记一笔 ' + entry.category + ' ¥' + Core.formatCents(entry.amount), null);
   }
 
-  function refreshStorageWarning(loaded, loadedCategories, loadedBookkeepers) {
+  function refreshStorageWarning(loaded, loadedCategories, loadedBookkeepers, loadedSkin) {
     if (
       !state.storage ||
       loaded.issue === 'unavailable' ||
       loadedCategories.issue === 'unavailable' ||
-      loadedBookkeepers.issue === 'unavailable'
+      loadedBookkeepers.issue === 'unavailable' ||
+      loadedSkin.issue === 'unavailable'
     ) {
       showBanner('当前浏览器无法使用本地存储，记录只在本次页面有效，刷新后会丢失。', 'error');
       return;
@@ -1296,6 +1386,10 @@
     }
     if (loadedBookkeepers.issue === 'corrupt' || loadedBookkeepers.issue === 'invalid') {
       showBanner('记账人设置无法读取，已恢复为默认记账人。', 'error');
+      return;
+    }
+    if (loadedSkin.issue === 'corrupt' || loadedSkin.issue === 'invalid') {
+      showBanner('皮肤设置无法读取，已恢复为默认皮肤。', 'error');
       return;
     }
     if (loaded.issue === 'repaired') {
@@ -1409,6 +1503,9 @@
     state.defaultBookkeeper = loadedBookkeepers.defaultBookkeeper;
     state.avatars = loadedBookkeepers.avatars;
 
+    var loadedSkin = Core.loadSkin(state.storage);
+    applySkin(loadedSkin.skin);
+
     var loaded = Core.loadEntries(state.storage, {
       today: elements.date.value,
       categories: state.categories,
@@ -1417,7 +1514,7 @@
       defaultBookkeeper: state.defaultBookkeeper
     });
     state.entries = loaded.entries;
-    refreshStorageWarning(loaded, loadedCategories, loadedBookkeepers);
+    refreshStorageWarning(loaded, loadedCategories, loadedBookkeepers, loadedSkin);
 
     renderCategorySelect();
     renderFilterOptions('');
@@ -1457,6 +1554,9 @@
     });
     elements.tabBookkeepers.addEventListener('click', function () {
       switchSettingsTab('bookkeepers');
+    });
+    elements.tabSkins.addEventListener('click', function () {
+      switchSettingsTab('skins');
     });
     elements.categoryAddForm.addEventListener('submit', handleAddCategory);
     elements.newCategory.addEventListener('input', function () {

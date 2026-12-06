@@ -2156,3 +2156,143 @@ test('#17 币种不改变金额解析与整数分存储：旧规则逐项一致'
   assert.deepEqual(loaded.entries, entries);
   assert.equal(Core.totalCents(loaded.entries), 124456);
 });
+test('皮肤：固定四项清单，内部值稳定，默认墨夜且只有它是深色', () => {
+  assert.equal(Core.SKIN_STORAGE_KEY, 'orcabot.ledger.skin.v1');
+  assert.equal(Core.SKIN_STORAGE_VERSION, 1);
+  assert.equal(Core.DEFAULT_SKIN, 'ink');
+  assert.deepEqual(Core.SKIN_VALUES, ['ink', 'paper', 'matcha', 'sakura']);
+  assert.deepEqual(
+    Core.SKINS.map((skin) => [skin.value, skin.label]),
+    [
+      ['ink', '墨夜'],
+      ['paper', '纸白'],
+      ['matcha', '抹茶'],
+      ['sakura', '樱花']
+    ]
+  );
+  Core.SKINS.forEach((skin) => {
+    assert.equal(Object.isFrozen(skin), true);
+    assert.equal(typeof skin.description, 'string');
+    assert.ok(skin.description.length > 0);
+    assert.ok(skin.scheme === 'dark' || skin.scheme === 'light');
+    assert.match(skin.themeColor, /^#[0-9a-f]{6}$/);
+    assert.deepEqual(Object.keys(skin.preview).sort(), ['accent', 'bg', 'panel']);
+    Object.values(skin.preview).forEach((color) => assert.match(color, /^#[0-9a-f]{6}$/));
+  });
+  assert.equal(Core.SKINS.filter((skin) => skin.scheme === 'dark').length, 1, '只有墨夜是深色');
+  assert.equal(Core.skinInfo(Core.DEFAULT_SKIN), Core.SKINS[0], '默认皮肤排在清单首位');
+});
+
+test('normalizeSkin：合法值去空白保留，未知/非字符串回到空串', () => {
+  ['ink', 'paper', 'matcha', 'sakura'].forEach((value) => {
+    assert.equal(Core.normalizeSkin(value), value);
+    assert.equal(Core.normalizeSkin('  ' + value + '\t'), value, '首尾空白不影响');
+  });
+  ['', '   ', null, undefined, 42, true, {}, [], 'Paper', 'PAPER', 'neon', 'ink-night', '__unrecorded__'].forEach(
+    (raw) => {
+      assert.equal(Core.normalizeSkin(raw), '', '非法输入 ' + JSON.stringify(raw));
+    }
+  );
+});
+
+test('skinInfo：未知值回退默认皮肤墨夜', () => {
+  assert.equal(Core.skinInfo('paper').label, '纸白');
+  assert.equal(Core.skinInfo('matcha').scheme, 'light');
+  assert.equal(Core.skinInfo('sakura').themeColor, '#fbf0f2');
+  assert.equal(Core.skinInfo(' paper '), Core.SKINS[1], '按空白归一匹配');
+  assert.equal(Core.skinInfo('neon'), Core.SKINS[0]);
+  assert.equal(Core.skinInfo(null), Core.SKINS[0]);
+  assert.equal(Core.skinInfo(42).value, 'ink');
+});
+
+test('sanitizeSkin：坏结构/缺字段/未知值/版本不符都回退墨夜并标记 invalid', () => {
+  assert.deepEqual(Core.sanitizeSkin({ version: 1, skin: 'paper' }), { skin: 'paper', issue: null });
+  assert.deepEqual(Core.sanitizeSkin({ version: 1, skin: ' paper ' }), { skin: 'paper', issue: null });
+  assert.deepEqual(Core.sanitizeSkin({ version: 1, skin: 'matcha', extra: true }), {
+    skin: 'matcha',
+    issue: null
+  });
+
+  [
+    undefined,
+    null,
+    'oops',
+    42,
+    [],
+    {},
+    { skin: 'paper' },
+    { version: 1 },
+    { version: 1, skin: 'neon' },
+    { version: 1, skin: 42 },
+    { version: 2, skin: 'paper' },
+    { version: '1', skin: 'paper' }
+  ].forEach((raw) => {
+    assert.deepEqual(Core.sanitizeSkin(raw), { skin: 'ink', issue: 'invalid' }, JSON.stringify(raw));
+  });
+});
+
+test('loadSkin：无数据回默认且不提示，坏 JSON/未知值/存储异常安全降级且不改写原始数据', () => {
+  assert.deepEqual(Core.loadSkin(makeStorage()), { skin: 'ink', issue: null });
+
+  const corrupt = makeStorage({ [Core.SKIN_STORAGE_KEY]: '{oops' });
+  assert.deepEqual(Core.loadSkin(corrupt), { skin: 'ink', issue: 'corrupt' });
+  assert.equal(corrupt.getItem(Core.SKIN_STORAGE_KEY), '{oops', '读取时不改写原始数据');
+
+  const unknown = makeStorage({ [Core.SKIN_STORAGE_KEY]: JSON.stringify({ version: 1, skin: 'neon' }) });
+  const before = unknown.getItem(Core.SKIN_STORAGE_KEY);
+  assert.deepEqual(Core.loadSkin(unknown), { skin: 'ink', issue: 'invalid' });
+  assert.equal(unknown.getItem(Core.SKIN_STORAGE_KEY), before, '非法值不被修复改写');
+
+  assert.deepEqual(Core.loadSkin(null), { skin: 'ink', issue: 'unavailable' });
+  assert.deepEqual(Core.loadSkin({}), { skin: 'ink', issue: 'unavailable' });
+  const throwing = {
+    getItem() {
+      throw new Error('denied');
+    }
+  };
+  assert.deepEqual(Core.loadSkin(throwing), { skin: 'ink', issue: 'unavailable' });
+});
+
+test('saveSkin 与 loadSkin 往返一致；非法值与存储异常不写入、不抛错、不动账本数据', () => {
+  const storage = makeStorage();
+  assert.equal(Core.saveSkin(storage, 'paper'), true);
+  assert.deepEqual(JSON.parse(storage.getItem(Core.SKIN_STORAGE_KEY)), { version: 1, skin: 'paper' });
+  assert.deepEqual(Core.loadSkin(storage), { skin: 'paper', issue: null });
+  assert.equal(Core.saveSkin(storage, ' sakura '), true, '首尾空白归一后保存');
+  assert.deepEqual(Core.loadSkin(storage), { skin: 'sakura', issue: null });
+
+  ['neon', '', '   ', null, undefined, 42].forEach((raw) => {
+    const blank = makeStorage();
+    assert.equal(Core.saveSkin(blank, raw), false, '非法值 ' + JSON.stringify(raw));
+    assert.equal(blank.getItem(Core.SKIN_STORAGE_KEY), null, '非法值不写入');
+  });
+  const throwSet = {
+    setItem() {
+      throw new Error('quota');
+    }
+  };
+  assert.equal(Core.saveSkin(throwSet, 'ink'), false);
+  assert.equal(Core.saveSkin(null, 'ink'), false);
+  assert.equal(Core.saveSkin({}, 'ink'), false);
+
+  const seeded = makeStorage({
+    [Core.STORAGE_KEY]: JSON.stringify([entry(100, '餐饮')]),
+    [Core.CATEGORY_STORAGE_KEY]: JSON.stringify({
+      version: 1,
+      categories: Core.DEFAULT_CATEGORIES.slice(),
+      default: Core.DEFAULT_CATEGORY
+    }),
+    [Core.BOOKKEEPER_STORAGE_KEY]: JSON.stringify({
+      version: 1,
+      bookkeepers: Core.DEFAULT_BOOKKEEPERS.slice(),
+      default: Core.DEFAULT_BOOKKEEPER
+    })
+  });
+  const keys = ['STORAGE_KEY', 'CATEGORY_STORAGE_KEY', 'BOOKKEEPER_STORAGE_KEY'];
+  const before = keys.map((key) => seeded.getItem(Core[key]));
+  assert.equal(Core.saveSkin(seeded, 'sakura'), true);
+  const after = keys.map((key) => seeded.getItem(Core[key]));
+  assert.deepEqual(after, before, '皮肤只写自己的键，不动账本/分类/记账人数据');
+  assert.equal(Core.loadEntries(seeded, { today: '2026-12-01' }).entries.length, 1);
+  assert.equal(Core.loadSkin(seeded).skin, 'sakura');
+});
