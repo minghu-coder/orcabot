@@ -2296,3 +2296,210 @@ test('saveSkin 与 loadSkin 往返一致；非法值与存储异常不写入、�
   assert.equal(Core.loadEntries(seeded, { today: '2026-12-01' }).entries.length, 1);
   assert.equal(Core.loadSkin(seeded).skin, 'sakura');
 });
+
+test('语言：固定两项清单，内部值与 BCP 47 稳定，默认中文', () => {
+  assert.equal(Core.LANG_STORAGE_KEY, 'orcabot.ledger.lang.v1');
+  assert.equal(Core.LANG_STORAGE_VERSION, 1);
+  assert.equal(Core.DEFAULT_LANG, 'zh');
+  assert.deepEqual(Core.LANG_VALUES, ['zh', 'en']);
+  assert.deepEqual(
+    Core.LANGS.map((lang) => [lang.value, lang.label, lang.bcp47]),
+    [
+      ['zh', '中文', 'zh-CN'],
+      ['en', 'English', 'en']
+    ]
+  );
+  Core.LANGS.forEach((lang) => assert.equal(Object.isFrozen(lang), true));
+  assert.equal(Core.langInfo(Core.DEFAULT_LANG), Core.LANGS[0], '默认语言排在清单首位');
+});
+
+test('normalizeLang 与 langInfo：合法值去空白保留，未知/非字符串回到默认', () => {
+  ['zh', 'en'].forEach((value) => {
+    assert.equal(Core.normalizeLang(value), value);
+    assert.equal(Core.normalizeLang('  ' + value + '\t'), value, '首尾空白不影响');
+  });
+  ['', '   ', null, undefined, 42, true, {}, [], 'EN', 'En', 'zh-CN', 'fr', '__unrecorded__'].forEach((raw) => {
+    assert.equal(Core.normalizeLang(raw), '', '非法输入 ' + JSON.stringify(raw));
+  });
+
+  assert.equal(Core.langInfo('en').label, 'English');
+  assert.equal(Core.langInfo('en').bcp47, 'en');
+  assert.equal(Core.langInfo(' zh ').bcp47, 'zh-CN');
+  ['fr', null, 42, undefined].forEach((raw) => {
+    assert.equal(Core.langInfo(raw).value, 'zh', '未知语言回退中文：' + JSON.stringify(raw));
+  });
+});
+
+test('sanitizeLang：坏结构/缺字段/未知值/版本不符都回退中文并标记 invalid', () => {
+  assert.deepEqual(Core.sanitizeLang({ version: 1, lang: 'en' }), { lang: 'en', issue: null });
+  assert.deepEqual(Core.sanitizeLang({ version: 1, lang: ' en ' }), { lang: 'en', issue: null });
+  assert.deepEqual(Core.sanitizeLang({ version: 1, lang: 'zh', extra: true }), { lang: 'zh', issue: null });
+
+  [
+    undefined,
+    null,
+    'oops',
+    42,
+    [],
+    {},
+    { lang: 'en' },
+    { version: 1 },
+    { version: 1, lang: 'fr' },
+    { version: 1, lang: 42 },
+    { version: 2, lang: 'en' },
+    { version: '1', lang: 'en' }
+  ].forEach((raw) => {
+    assert.deepEqual(Core.sanitizeLang(raw), { lang: 'zh', issue: 'invalid' }, JSON.stringify(raw));
+  });
+});
+
+test('loadLang：无数据回默认且不提示，坏 JSON/未知值/存储异常安全降级且不改写原始数据', () => {
+  assert.deepEqual(Core.loadLang(makeStorage()), { lang: 'zh', issue: null });
+
+  const corrupt = makeStorage({ [Core.LANG_STORAGE_KEY]: '{oops' });
+  assert.deepEqual(Core.loadLang(corrupt), { lang: 'zh', issue: 'corrupt' });
+  assert.equal(corrupt.getItem(Core.LANG_STORAGE_KEY), '{oops', '读取时不改写原始数据');
+
+  const unknown = makeStorage({ [Core.LANG_STORAGE_KEY]: JSON.stringify({ version: 1, lang: 'fr' }) });
+  const before = unknown.getItem(Core.LANG_STORAGE_KEY);
+  assert.deepEqual(Core.loadLang(unknown), { lang: 'zh', issue: 'invalid' });
+  assert.equal(unknown.getItem(Core.LANG_STORAGE_KEY), before, '非法值不被修复改写');
+
+  assert.deepEqual(Core.loadLang(null), { lang: 'zh', issue: 'unavailable' });
+  assert.deepEqual(Core.loadLang({}), { lang: 'zh', issue: 'unavailable' });
+  const throwing = {
+    getItem() {
+      throw new Error('denied');
+    }
+  };
+  assert.deepEqual(Core.loadLang(throwing), { lang: 'zh', issue: 'unavailable' });
+});
+
+test('saveLang 与 loadLang 往返一致；非法值不写入；切换语言不动账本数据', () => {
+  const storage = makeStorage();
+  assert.equal(Core.saveLang(storage, 'en'), true);
+  assert.deepEqual(JSON.parse(storage.getItem(Core.LANG_STORAGE_KEY)), { version: 1, lang: 'en' });
+  assert.deepEqual(Core.loadLang(storage), { lang: 'en', issue: null });
+  assert.equal(Core.saveLang(storage, ' zh '), true, '首尾空白归一后保存');
+  assert.deepEqual(Core.loadLang(storage), { lang: 'zh', issue: null });
+
+  ['fr', '', '   ', null, undefined, 42].forEach((raw) => {
+    const blank = makeStorage();
+    assert.equal(Core.saveLang(blank, raw), false, '非法值 ' + JSON.stringify(raw));
+    assert.equal(blank.getItem(Core.LANG_STORAGE_KEY), null, '非法值不写入');
+  });
+  const throwSet = {
+    setItem() {
+      throw new Error('quota');
+    }
+  };
+  assert.equal(Core.saveLang(throwSet, 'en'), false);
+  assert.equal(Core.saveLang(null, 'en'), false);
+  assert.equal(Core.saveLang({}, 'en'), false);
+
+  const seeded = makeStorage({
+    [Core.STORAGE_KEY]: JSON.stringify([entry(100, '餐饮', { note: '午饭', place: '公司' })]),
+    [Core.CATEGORY_STORAGE_KEY]: JSON.stringify({
+      version: 1,
+      categories: Core.DEFAULT_CATEGORIES.slice(),
+      default: Core.DEFAULT_CATEGORY
+    }),
+    [Core.BOOKKEEPER_STORAGE_KEY]: JSON.stringify({
+      version: 1,
+      bookkeepers: Core.DEFAULT_BOOKKEEPERS.slice(),
+      default: Core.DEFAULT_BOOKKEEPER
+    })
+  });
+  const keys = ['STORAGE_KEY', 'CATEGORY_STORAGE_KEY', 'BOOKKEEPER_STORAGE_KEY'];
+  const before = keys.map((key) => seeded.getItem(Core[key]));
+  assert.equal(Core.saveLang(seeded, 'en'), true);
+  assert.equal(Core.saveLang(seeded, 'zh'), true);
+  assert.deepEqual(
+    keys.map((key) => seeded.getItem(Core[key])),
+    before,
+    '语言只写自己的键，不动账本/分类/记账人数据'
+  );
+  const loaded = Core.loadEntries(seeded, { today: '2026-12-01' }).entries;
+  assert.deepEqual(loaded[0], entry(100, '餐饮', { note: '午饭', place: '公司' }), '用户数据原样保留');
+  assert.equal(Core.loadLang(seeded).lang, 'zh');
+});
+
+test('t：占位替换、缺 key 返回键名、未知语言回退中文', () => {
+  assert.equal(Core.t('zh', 'form.title'), '记一笔');
+  assert.equal(Core.t('en', 'form.title'), 'New entry');
+  assert.equal(Core.t('zh', 'total.count', { count: 3 }), '3 笔');
+  assert.equal(Core.t('en', 'total.count', { count: 3 }), '3 entries');
+  assert.equal(
+    Core.t('en', 'toast.renamed', { from: '餐饮', to: 'Food' }),
+    'Renamed “餐饮” to “Food”',
+    '占位符按参数替换，可插入用户数据'
+  );
+  assert.equal(
+    Core.t('en', 'entry.deleteLabel', { category: '餐饮', date: '2026-12-01', amount: '¥1.00' }),
+    'Delete the 餐饮 2026-12-01 ¥1.00 entry'
+  );
+  assert.equal(Core.t('zh', 'toast.renamed', { from: 'A' }), '已将「A」改名为「{to}」', '缺参数时保留占位符原文');
+  assert.equal(Core.t('zh', 'no.such.key'), 'no.such.key', '缺 key 返回 key 本身');
+  assert.equal(Core.t('fr', 'form.title'), '记一笔', '未知语言回退中文');
+  assert.equal(Core.t('__proto__', 'form.title'), '记一笔', '原型链上的名字不当作语言');
+  assert.equal(Core.t('en', 'toString'), 'toString', '原型链上的名字不当作文案');
+});
+
+test('英文文案：代表性展示与校验消息按英文输出，中文默认不变', () => {
+  assert.equal(Core.moodLabel('happy', 'en'), '😄 Happy');
+  assert.equal(Core.moodLabel('', 'en'), 'Not recorded');
+  assert.equal(Core.moodLabel('happy'), '😄 开心', '缺省仍为中文');
+  assert.equal(Core.weatherLabel('sunny', 'en'), '☀️ Sunny');
+  assert.equal(Core.weatherLabel('unknown', 'en'), 'Not recorded');
+  assert.equal(Core.placeLabel('', 'en'), 'Not recorded');
+  assert.equal(Core.placeLabel('公司', 'en'), '公司', '地点是用户数据，不翻译');
+  assert.equal(Core.t('en', 'error.amount.empty'), 'Enter an amount.');
+  assert.equal(
+    Core.t('en', 'error.amount.too-large'),
+    'Amount is too large; a single entry cannot exceed 9,999,999,999.99.'
+  );
+  assert.equal(
+    Core.t('en', 'error.category.too-long', { max: Core.MAX_CATEGORY_NAME_LENGTH }),
+    'Category name cannot exceed 12 characters.'
+  );
+  assert.equal(
+    Core.t('en', 'error.place.too-long', { max: Core.MAX_PLACE_LENGTH }),
+    'Place cannot exceed 20 characters.'
+  );
+  assert.equal(
+    Core.t('en', 'error.note.too-long', { max: Core.MAX_NOTE_LENGTH }),
+    'Note cannot exceed 80 characters.'
+  );
+  assert.equal(Core.t('en', 'error.category.choose'), 'Choose a valid category.');
+  assert.equal(Core.t('en', 'error.date.invalid'), 'Choose a valid date.');
+  assert.equal(Core.t('en', 'error.bookkeeper.choose'), 'Choose a valid bookkeeper.');
+  assert.equal(Core.t('en', 'error.place.invalid'), 'Enter a valid place.');
+
+  const englishSamples = [
+    'app.title',
+    'app.subtitle',
+    'form.amount',
+    'form.submit',
+    'stats.title',
+    'list.empty',
+    'filter.allCategories',
+    'settings.categoriesTitle',
+    'settings.categoriesHint',
+    'settings.bookkeepersHint',
+    'settings.langHint',
+    'tabs.lang',
+    'footer.note',
+    'entry.noNote',
+    'bookkeeper.unassigned',
+    'avatar.fox',
+    'mood.calm',
+    'weather.snow',
+    'skin.paper.description'
+  ];
+  englishSamples.forEach((key) => {
+    const text = Core.t('en', key);
+    assert.notEqual(text, key, '英文文案存在：' + key);
+    assert.ok(!/[一-鿿]/.test(text), '英文文案不残留中文：' + key + ' = ' + text);
+  });
+});
+
