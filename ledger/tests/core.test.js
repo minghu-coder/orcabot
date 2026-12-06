@@ -2503,3 +2503,16 @@ test('英文文案：代表性展示与校验消息按英文输出，中文默�
   });
 });
 
+test('首屏内联脚本与 core.js 使用同一个皮肤与语言存储键', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  const head = html.slice(0, html.indexOf('</head>'));
+  const keys = [...head.matchAll(/localStorage\.getItem\('([^']+)'\)/g)].map((match) => match[1]);
+  assert.deepEqual(
+    keys.sort(),
+    [Core.LANG_STORAGE_KEY, Core.SKIN_STORAGE_KEY].sort(),
+    '内联脚本的存储键必须与核心常量一致，否则首屏皮肤或语言失效'
+  );
+});
+

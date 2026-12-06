@@ -1458,8 +1458,6 @@
     }
   }
 
-  // 界面语言只决定界面文案，不参与账本数据的读写：分类名、记账人名、备注、地点
-  // 都是用户数据，任何语言下都按原样显示与保存。
   var LANG_STORAGE_KEY = 'orcabot.ledger.lang.v1';
   var LANG_STORAGE_VERSION = 1;
 
@@ -1472,11 +1470,8 @@
       return lang.value;
     })
   );
-  // 旧数据没有语言偏好、以及非法/未知值都按默认中文处理。
   var DEFAULT_LANG = 'zh';
 
-  // 界面文案表：键稳定、两种语言一一对应。占位符写成 {name}，
-  // 由 t() 替换；缺键时直接返回键名，便于发现漏翻的文案。
   var MESSAGES = Object.freeze({
     zh: Object.freeze({
       'app.title': '记账本',

@@ -1166,8 +1166,6 @@ select[aria-invalid="true"]:focus {
   line-height: 1.4;
 }
 
-/* 语言卡片沿用皮肤卡片的外观，用一个小徽标代替配色预览。 */
-
 .lang-code {
   display: inline-flex;
   align-items: center;

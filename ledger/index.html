@@ -26,7 +26,6 @@
 </script>
 <script>
   // 首屏先按已保存的语言声明 <html lang>，避免先按中文声明再切换。
-  // 存储键与 core.js 的 LANG_STORAGE_KEY 保持一致；数据异常时保持默认中文。
   (function () {
     try {
       var raw = window.localStorage.getItem('orcabot.ledger.lang.v1');
@@ -38,9 +37,7 @@
       } else if (data.lang === 'zh') {
         document.documentElement.lang = 'zh-CN';
       }
-    } catch (error) {
-      // 本地存储不可用或数据损坏时，继续使用默认中文。
-    }
+    } catch (error) {}
   })();
 </script>
 </head>
@@ -312,7 +309,6 @@
     </div>
 
     <div id="lang-panel" role="tabpanel" aria-labelledby="tab-lang" hidden>
-      <!-- 语言卡片由 app.js 依据 Core.LANGS 生成，避免与核心清单重复维护。 -->
       <div class="skin-grid" id="lang-list" role="group" data-i18n-aria-label="lang.listLabel"></div>
     </div>
   </section>

@@ -18,7 +18,6 @@
     '其他': 'other'
   };
 
-  // 错误码到文案键的映射：具体文案由 Core.t 按当前界面语言取值。
   var AMOUNT_ERROR_KEYS = {
     'empty': 'error.amount.empty',
     'invalid': 'error.amount.invalid',
@@ -151,7 +150,6 @@
     return node;
   }
 
-  /** 按当前界面语言取文案。 */
   function msg(key, params) {
     return Core.t(state.lang, key, params);
   }
@@ -316,9 +314,6 @@
     showToast(msg('toast.skinChanged', { name: msg('skin.' + normalized + '.label') }), null);
   }
 
-  /**
-   * 重建语言卡片。样式与皮肤卡片一致：名称 + 「使用中」标记 + 说明。
-   */
   function renderLangList() {
     elements.langList.textContent = '';
     Core.LANGS.forEach(function (lang) {
@@ -350,22 +345,20 @@
       return;
     }
     applyLang(normalized);
+    renderAll();
     persistLang();
     showToast(msg('toast.langChanged', { name: Core.langInfo(normalized).label }), null);
   }
 
-  /**
-   * 应用界面语言：同步 <html lang>、静态文案与所有由脚本生成的文案，然后重渲染。
-   * 只改界面文字，不触碰记录、分类、记账人与其它配置。
-   * @param {*} raw
-   * @returns {string} 实际生效的语言内部值
-   */
   function applyLang(raw) {
     var info = Core.langInfo(raw);
     state.lang = info.value;
     document.documentElement.lang = info.bcp47;
     applyI18n(info.value);
+    return state.lang;
+  }
 
+  function renderAll() {
     renderCategoryList();
     renderBookkeeperList();
     renderSkinList();
@@ -381,16 +374,10 @@
     renderPlaceFilterOptions();
     render();
     if (!elements.settingsBackdrop.hidden) {
-      switchSettingsTab(state.settingsTab, false);
+      switchSettingsTab(state.settingsTab, { moveFocus: false });
     }
-    return state.lang;
   }
 
-  /**
-   * 应用 index.html 里的静态文案。页面上的文字以中文写在 HTML 里，
-   * 这里按当前语言覆盖一次，数据属性只标在纯界面文案上。
-   * @param {string} lang
-   */
   function applyI18n(lang) {
     var texts = document.querySelectorAll('[data-i18n]');
     for (var i = 0; i < texts.length; i++) {
@@ -760,10 +747,7 @@
     });
   }
 
-  /**
-   * 切换设置页签。focus 为 false 时只更新内容，不移动焦点（切语言时用）。
-   */
-  function switchSettingsTab(tab, focus) {
+  function switchSettingsTab(tab, options) {
     state.settingsTab =
       tab === 'bookkeepers' || tab === 'skins' || tab === 'lang' ? tab : 'categories';
     var showCategories = state.settingsTab === 'categories';
@@ -787,7 +771,7 @@
     if (showBookkeepers) {
       elements.settingsTitle.textContent = msg('settings.bookkeepersTitle');
       elements.settingsHint.textContent = msg('settings.bookkeepersHint');
-      if (focus !== false) {
+      if (!options || options.moveFocus !== false) {
         elements.newBookkeeper.focus();
       }
     } else if (showSkins) {
@@ -801,7 +785,7 @@
     } else {
       elements.settingsTitle.textContent = msg('settings.categoriesTitle');
       elements.settingsHint.textContent = msg('settings.categoriesHint');
-      if (focus !== false) {
+      if (!options || options.moveFocus !== false) {
         elements.newCategory.focus();
       }
     }
@@ -1687,9 +1671,9 @@
     });
     state.entries = loaded.entries;
 
-    // 语言最后应用：此时数据已就绪，applyLang 会一次性重建所有文案与列表。
     var loadedLang = Core.loadLang(state.storage);
     applyLang(loadedLang.lang);
+    renderAll();
     refreshStorageWarning(loaded, loadedCategories, loadedBookkeepers, loadedSkin, loadedLang);
 
     elements.form.addEventListener('submit', handleSubmit);

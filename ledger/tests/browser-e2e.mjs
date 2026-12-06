@@ -3506,7 +3506,6 @@ async function main() {
     await closeSettings(cdp);
     await cdp.send('Emulation.clearDeviceMetricsOverride');
 
-    // ---------- 语言 ----------
     await reloadPage(cdp);
     const langLedger = await cdp.evaluate(`(() => ({
       htmlLang: document.documentElement.lang,
@@ -3581,7 +3580,6 @@ async function main() {
     })()`);
     await delay(100);
     langView = await cdp.evaluate(`(() => {
-      // 只扫纯界面文案：分类名、记账人名、备注、地点都是用户数据，本来就保持原文。
       const selectors = [
         'h1',
         '.subtitle',
@@ -3742,7 +3740,6 @@ async function main() {
       JSON.stringify(langEntryView)
     );
 
-    // 首屏无闪烁：core.js 执行前 <html lang> 已按已存语言设为 en。
     const langTrap = await cdp.send('Page.addScriptToEvaluateOnNewDocument', {
       source: `(() => {
         let core;
