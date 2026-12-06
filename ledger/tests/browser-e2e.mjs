@@ -7,30 +7,16 @@
  * 直接通过 Chrome DevTools Protocol 驱动真实的 ledger/index.html（file:// 双击场景），
  * 覆盖 issue #1–#5 的验收点，无需安装任何 npm 依赖。可用 CHROME_PATH 指定浏览器路径。
  */
-import { spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
+import { delay, findChrome, startBrowser, stopBrowser } from './browser-driver.mjs';
+
 const here = dirname(fileURLToPath(import.meta.url));
 const pageUrl = pathToFileURL(resolve(here, '..', 'index.html')).href;
 const CATEGORIES = ['餐饮', '交通', '购物', '住房', '娱乐', '其他'];
-
-const CHROME_CANDIDATES = [
-  process.env.CHROME_PATH,
-  'C:/Program Files/Google/Chrome/Application/chrome.exe',
-  'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe',
-  'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
-  'C:/Program Files/Microsoft/Edge/Application/msedge.exe',
-  '/usr/bin/google-chrome',
-  '/usr/bin/google-chrome-stable',
-  '/usr/bin/chromium',
-  '/usr/bin/chromium-browser',
-  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
-].filter(Boolean);
-
-const delay = (ms) => new Promise((resolveDelay) => setTimeout(resolveDelay, ms));
 
 let passed = 0;
 let failed = 0;
@@ -43,190 +29,6 @@ function check(name, condition, detail) {
     failed += 1;
     console.log('FAIL  ' + name + (detail === undefined ? '' : '  <' + String(detail) + '>'));
   }
-}
-
-class CDP {
-  constructor(webSocketUrl) {
-    this.webSocketUrl = webSocketUrl;
-    this.nextId = 0;
-    this.pending = new Map();
-    this.listeners = new Map();
-    this.ws = null;
-  }
-
-  async connect() {
-    this.ws = new WebSocket(this.webSocketUrl);
-    await new Promise((resolveOpen, rejectOpen) => {
-      const timer = setTimeout(() => rejectOpen(new Error('WebSocket 连接超时')), 10000);
-      this.ws.addEventListener('open', () => {
-        clearTimeout(timer);
-        resolveOpen();
-      });
-      this.ws.addEventListener('error', () => {
-        clearTimeout(timer);
-        rejectOpen(new Error('WebSocket 连接失败'));
-      });
-    });
-    this.ws.addEventListener('message', (event) => this.handleMessage(event.data));
-    this.ws.addEventListener('close', () => {
-      for (const pending of this.pending.values()) {
-        pending.reject(new Error('CDP 连接已关闭，未完成：' + pending.method));
-      }
-      this.pending.clear();
-    });
-  }
-
-  handleMessage(raw) {
-    let message;
-    try {
-      message = JSON.parse(raw);
-    } catch (error) {
-      return;
-    }
-    if (message.id && this.pending.has(message.id)) {
-      const pending = this.pending.get(message.id);
-      this.pending.delete(message.id);
-      if (message.error) {
-        pending.reject(new Error(pending.method + ' 失败：' + message.error.message));
-      } else {
-        pending.resolve(message.result);
-      }
-      return;
-    }
-    if (!message.method) {
-      return;
-    }
-    const listeners = this.listeners.get(message.method);
-    if (listeners) {
-      listeners.slice().forEach((listener) => listener(message.params));
-    }
-  }
-
-  send(method, params = {}) {
-    const id = ++this.nextId;
-    return new Promise((resolveSend, rejectSend) => {
-      this.pending.set(id, { resolve: resolveSend, reject: rejectSend, method });
-      this.ws.send(JSON.stringify({ id, method, params }));
-    });
-  }
-
-  on(method, handler) {
-    const listeners = this.listeners.get(method) || [];
-    listeners.push(handler);
-    this.listeners.set(method, listeners);
-  }
-
-  waitFor(method, timeoutMs = 15000) {
-    return new Promise((resolveWait, rejectWait) => {
-      const listeners = this.listeners.get(method) || [];
-      const handler = (params) => {
-        clearTimeout(timer);
-        const current = this.listeners.get(method) || [];
-        const index = current.indexOf(handler);
-        if (index >= 0) {
-          current.splice(index, 1);
-        }
-        resolveWait(params);
-      };
-      listeners.push(handler);
-      this.listeners.set(method, listeners);
-      const timer = setTimeout(() => {
-        const current = this.listeners.get(method) || [];
-        const index = current.indexOf(handler);
-        if (index >= 0) {
-          current.splice(index, 1);
-        }
-        rejectWait(new Error('等待事件超时：' + method));
-      }, timeoutMs);
-    });
-  }
-
-  async evaluate(expression) {
-    const result = await this.send('Runtime.evaluate', {
-      expression,
-      awaitPromise: true,
-      returnByValue: true
-    });
-    if (result.exceptionDetails) {
-      const description =
-        (result.exceptionDetails.exception && result.exceptionDetails.exception.description) ||
-        result.exceptionDetails.text ||
-        '未知异常';
-      throw new Error('页面脚本异常：' + description);
-    }
-    return result.result ? result.result.value : undefined;
-  }
-
-  close() {
-    try {
-      this.ws.close();
-    } catch (error) {
-      // 忽略关闭异常
-    }
-  }
-}
-
-function findChrome() {
-  for (const candidate of CHROME_CANDIDATES) {
-    if (existsSync(candidate)) {
-      return candidate;
-    }
-  }
-  throw new Error('未找到 Chrome/Edge，可设置环境变量 CHROME_PATH 后重试。');
-}
-
-function launchChrome(chromePath, profileDir) {
-  const args = [
-    '--headless=new',
-    '--disable-gpu',
-    '--no-first-run',
-    '--no-default-browser-check',
-    '--disable-extensions',
-    '--disable-background-networking',
-    '--disable-component-update',
-    '--allow-file-access-from-files',
-    '--remote-debugging-port=0',
-    '--user-data-dir=' + profileDir,
-    'about:blank'
-  ];
-  const child = spawn(chromePath, args, { stdio: ['ignore', 'ignore', 'pipe'] });
-
-  const devtoolsUrl = new Promise((resolveUrl, rejectUrl) => {
-    let buffer = '';
-    const timer = setTimeout(() => rejectUrl(new Error('等待 Chrome DevTools 启动超时')), 20000);
-    child.stderr.on('data', (chunk) => {
-      buffer += chunk.toString();
-      const match = buffer.match(/DevTools listening on (ws:\/\/[^\s]+)/);
-      if (match) {
-        clearTimeout(timer);
-        resolveUrl(match[1]);
-      }
-    });
-    child.on('exit', (code) => {
-      clearTimeout(timer);
-      rejectUrl(new Error('Chrome 进程提前退出，退出码 ' + code));
-    });
-  });
-
-  return { child, devtoolsUrl };
-}
-
-async function getPageTarget(devtoolsUrl) {
-  const port = new URL(devtoolsUrl).port;
-  for (let attempt = 0; attempt < 100; attempt += 1) {
-    try {
-      const response = await fetch('http://127.0.0.1:' + port + '/json/list');
-      const targets = await response.json();
-      const page = targets.find((target) => target.type === 'page' && target.webSocketDebuggerUrl);
-      if (page) {
-        return page;
-      }
-    } catch (error) {
-      // DevTools 端点尚未就绪，继续轮询
-    }
-    await delay(100);
-  }
-  throw new Error('未能获取 Chrome 页面调试目标');
 }
 
 async function waitForApp(cdp) {
@@ -629,15 +431,13 @@ async function main() {
   console.log('Chrome: ' + chromePath);
   console.log('Page:   ' + pageUrl);
 
-  const { child, devtoolsUrl } = launchChrome(chromePath, profileDir);
+  let child = null;
   let cdp = null;
 
   try {
-    const browserEndpoint = await devtoolsUrl;
-    const pageTarget = await getPageTarget(browserEndpoint);
-    cdp = new CDP(pageTarget.webSocketDebuggerUrl);
-    await cdp.connect();
-    await cdp.send('Runtime.enable');
+    const browser = await startBrowser(chromePath, profileDir);
+    child = browser.child;
+    cdp = browser.cdp;
 
     const pageErrors = [];
     cdp.on('Runtime.exceptionThrown', (params) => {
@@ -3513,21 +3313,7 @@ async function main() {
     if (cdp) {
       cdp.close();
     }
-    try {
-      if (process.platform === 'win32') {
-        spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore' });
-      } else {
-        child.kill('SIGKILL');
-      }
-    } catch (error) {
-      // 忽略清理异常
-    }
-    await delay(300);
-    try {
-      rmSync(profileDir, { recursive: true, force: true });
-    } catch (error) {
-      // Windows 上浏览器可能仍短暂占用临时目录，忽略即可
-    }
+    await stopBrowser(child, profileDir);
   }
 
   if (failed > 0) {

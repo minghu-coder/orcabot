@@ -83,13 +83,14 @@ journey 是普通 ES module，导出 `async function run(ctx)`。内置的 `add-
 
 ## Cleanup
 
-`verify.mjs` 在 `finally` 里做清理：Windows 上 `taskkill /pid <child.pid> /T /F` 只杀自己启动的那个 Chrome 进程树（绝不按进程名杀），然后删除本次的临时 `--user-data-dir`。证据目录保留。journey 抛错时同样会清理并写出 `result.json`（`status: "error"`）。
+`verify.mjs` 在 `finally` 里做清理：Windows 上 `taskkill /pid <child.pid> /T /F` 只杀自己启动的那个 Chrome 进程树（绝不按进程名杀），然后删除本次的临时 `--user-data-dir`。证据目录保留。journey 抛错时同样会清理并写出 `result.json`（`status: "error"`）。这套清理由 `ledger/tests/browser-driver.mjs` 的 `stopBrowser` 统一实现，`browser-e2e.mjs` 也复用它，避免两套清理逻辑漂移。
 
 两个实例可以并行：每次运行独立临时 profile、`--remote-debugging-port=0`，互不共享 localStorage。
 
 ## Helpers
 
 - `.claude/skills/verify-ledger/verify.mjs` — 启动、体检、CDP 驱动、证据、清理；`--doctor` / `--journey <name|path>` / `--help`。
+- `ledger/tests/browser-driver.mjs` — 浏览器查找/启动/CDP/进程清理的唯一实现，`verify.mjs` 与 `ledger/tests/browser-e2e.mjs` 共用；不要在 skill 或测试里再复制一份。
 - `.claude/skills/verify-ledger/gif.mjs` — 零依赖 PNG → GIF 编码器（纯 Node 同步实现），供 `ctx.gif()` 使用。
 - `.claude/skills/verify-ledger/journeys/add-entry.mjs` — 自证 journey（0.1 + 0.2 = 0.30、校验、可选字段、分类统计、刷新持久化）。
 - `.claude/skills/verify-ledger/features/` — 功能地图，见 `features/README.md`。

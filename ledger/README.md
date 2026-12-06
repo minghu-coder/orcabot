@@ -91,8 +91,8 @@
 需要 Node.js 18+；浏览器端到端测试需要本机安装 Chrome 或 Edge（可用 `CHROME_PATH` 指定路径）。在仓库根目录运行：
 
 ```sh
-# 核心逻辑单元测试（金额解析、格式化、持久化、统计、删除）
-node --test ledger/tests/core.test.js
+# 核心逻辑单元测试 + 架构守卫（含「浏览器驱动不得复制」检查）
+node --test "ledger/tests/*.test.js"
 
 # 无头 Chrome 端到端测试（真实 file:// 页面 + localStorage + 刷新）
 node ledger/tests/browser-e2e.mjs
