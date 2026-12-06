@@ -3506,6 +3506,410 @@ async function main() {
     await closeSettings(cdp);
     await cdp.send('Emulation.clearDeviceMetricsOverride');
 
+    // ---------- 语言 ----------
+    await reloadPage(cdp);
+    const langLedger = await cdp.evaluate(`(() => ({
+      htmlLang: document.documentElement.lang,
+      langStored: localStorage.getItem(window.LedgerCore.LANG_STORAGE_KEY),
+      entries: localStorage.getItem(window.LedgerCore.STORAGE_KEY),
+      categories: localStorage.getItem(window.LedgerCore.CATEGORY_STORAGE_KEY),
+      bookkeepers: localStorage.getItem(window.LedgerCore.BOOKKEEPER_STORAGE_KEY),
+      total: document.getElementById('total-amount').textContent,
+      rowIds: Array.from(document.querySelectorAll('#entry-list .entry')).map((node) => node.dataset.id),
+      heading: (document.querySelector('h1') || {}).textContent,
+      countText: document.getElementById('total-count').textContent
+    }))()`);
+    check(
+      '默认界面语言为中文：<html lang> 为 zh-CN 且未写入语言偏好',
+      langLedger.htmlLang === 'zh-CN' &&
+        langLedger.langStored === null &&
+        langLedger.heading === '记账本' &&
+        langLedger.countText === langLedger.rowIds.length + ' 笔',
+      JSON.stringify(langLedger)
+    );
+
+    await openSettings(cdp);
+    await cdp.evaluate(`(() => {
+      document.getElementById('tab-lang').click();
+      return true;
+    })()`);
+    await delay(100);
+    let langView = await cdp.evaluate(`(() => {
+      const cards = Array.from(document.querySelectorAll('#lang-list .lang-option'));
+      return {
+        panelVisible: !document.getElementById('lang-panel').hidden,
+        categoryPanelHidden: document.getElementById('category-panel').hidden,
+        skinPanelHidden: document.getElementById('skin-panel').hidden,
+        tabActive: document.getElementById('tab-lang').classList.contains('is-active'),
+        tabAria: document.getElementById('tab-lang').getAttribute('aria-selected'),
+        tabCount: document.querySelectorAll('.settings-tab').length,
+        tabTexts: Array.from(document.querySelectorAll('.settings-tab')).map((tab) => tab.textContent),
+        title: document.getElementById('settings-title').textContent,
+        hint: document.getElementById('settings-hint').textContent,
+        cards: cards.map((card) => ({
+          value: card.dataset.langChoice,
+          code: card.querySelector('.lang-code').textContent,
+          label: (card.querySelector('.skin-option-name').firstChild || {}).nodeValue || '',
+          desc: card.querySelector('.skin-option-desc').textContent,
+          active: card.classList.contains('is-active'),
+          pressed: card.getAttribute('aria-pressed')
+        }))
+      };
+    })()`);
+    check(
+      '设置里有四个页签，「语言」显示两张语言卡片且默认中文',
+      langView.panelVisible &&
+        langView.categoryPanelHidden &&
+        langView.skinPanelHidden &&
+        langView.tabActive &&
+        langView.tabAria === 'true' &&
+        langView.tabCount === 4 &&
+        langView.tabTexts.join(',') === '分类,记账人,皮肤,语言' &&
+        langView.cards.map((card) => card.value).join(',') === 'zh,en' &&
+        langView.cards.map((card) => card.label).join(',') === '中文,English' &&
+        langView.cards.every((card) => card.desc.length > 0) &&
+        langView.cards.filter((card) => card.active).length === 1 &&
+        langView.cards.find((card) => card.value === 'zh').active &&
+        langView.cards.every((card) => card.pressed === (card.active ? 'true' : 'false')),
+      JSON.stringify(langView)
+    );
+    check('语言页签标题与说明随页签切换', langView.title === '语言设置' && langView.hint.length > 0, langView.title);
+
+    await cdp.evaluate(`(() => {
+      document.querySelector('#lang-list .lang-option[data-lang-choice="en"]').click();
+      return true;
+    })()`);
+    await delay(100);
+    langView = await cdp.evaluate(`(() => {
+      // 只扫纯界面文案：分类名、记账人名、备注、地点都是用户数据，本来就保持原文。
+      const selectors = [
+        'h1',
+        '.subtitle',
+        '#settings-open',
+        '.total-label',
+        '#form-title',
+        'label[for="amount"]',
+        'label[for="category"]',
+        'label[for="date"]',
+        'label[for="bookkeeper"]',
+        'label[for="mood"]',
+        'label[for="weather"]',
+        'label[for="place"]',
+        'label[for="note"]',
+        '#entry-form button[type="submit"]',
+        '#stats-title',
+        '#stats-empty',
+        '#list-title',
+        '#empty-state',
+        '.app-footer span',
+        '#toast-undo',
+        '#settings-title',
+        '#settings-hint',
+        '.settings-tab',
+        '#category-add-form button',
+        '#bookkeeper-add-form button',
+        '.list-tools label',
+        '.filter-select option[value=""]',
+        '#skin-list .skin-option-name',
+        '#skin-list .skin-option-desc',
+        '#new-category',
+        '#new-bookkeeper'
+      ];
+      const texts = [];
+      selectors.forEach((selector) => {
+        document.querySelectorAll(selector).forEach((node) => {
+          texts.push(node.textContent);
+          if (node.getAttribute) {
+            if (node.getAttribute('placeholder')) texts.push(node.getAttribute('placeholder'));
+            if (node.getAttribute('aria-label')) texts.push(node.getAttribute('aria-label'));
+          }
+        });
+      });
+      const cards = Array.from(document.querySelectorAll('#lang-list .lang-option'));
+      return {
+        htmlLang: document.documentElement.lang,
+        title: document.title,
+        heading: (document.querySelector('h1') || {}).textContent,
+        amountLabel: document.querySelector('label[for="amount"]').textContent,
+        submitText: document.querySelector('#entry-form button[type="submit"]').textContent,
+        allCategories: document.querySelector('#filter-category option[value=""]').textContent,
+        allMoods: document.querySelector('#filter-mood option[value=""]').textContent,
+        settingsTitle: document.getElementById('settings-title').textContent,
+        toastVisible: !document.getElementById('toast').hidden,
+        toastText: document.getElementById('toast-message').textContent,
+        langStored: localStorage.getItem(window.LedgerCore.LANG_STORAGE_KEY),
+        entries: localStorage.getItem(window.LedgerCore.STORAGE_KEY),
+        categories: localStorage.getItem(window.LedgerCore.CATEGORY_STORAGE_KEY),
+        bookkeepers: localStorage.getItem(window.LedgerCore.BOOKKEEPER_STORAGE_KEY),
+        total: document.getElementById('total-amount').textContent,
+        rowIds: Array.from(document.querySelectorAll('#entry-list .entry')).map((node) => node.dataset.id),
+        cards: cards.map((card) => ({
+          value: card.dataset.langChoice,
+          active: card.classList.contains('is-active'),
+          desc: card.querySelector('.skin-option-desc').textContent
+        })),
+        cjk: texts.filter((text) => /[一-鿿]/.test(text))
+      };
+    })()`);
+    check(
+      '点击 English 立即生效：<html lang>、标题、表单标签与按钮都换成英文',
+      langView.htmlLang === 'en' &&
+        langView.title === 'Ledger' &&
+        langView.heading === 'Ledger' &&
+        langView.amountLabel.indexOf('Amount (CNY)') === 0 &&
+        langView.submitText === 'Add entry' &&
+        langView.allCategories === 'All categories' &&
+        langView.allMoods === 'All moods' &&
+        langView.settingsTitle === 'Language',
+      JSON.stringify([langView.htmlLang, langView.heading, langView.amountLabel, langView.submitText])
+    );
+    check(
+      '英文界面除用户数据外不残留中文界面文案',
+      langView.cjk.length === 0,
+      langView.cjk.join(' | ')
+    );
+    check(
+      '切换语言给出即时提示并写入独立存储键',
+      langView.toastVisible &&
+        langView.toastText === 'Language switched to English' &&
+        JSON.parse(langView.langStored || 'null') !== null &&
+        JSON.parse(langView.langStored).version === 1 &&
+        JSON.parse(langView.langStored).lang === 'en',
+      langView.toastText + '/' + langView.langStored
+    );
+    check(
+      '切换语言不改动账本、分类与记账人数据',
+      langView.entries === langLedger.entries &&
+        langView.categories === langLedger.categories &&
+        langView.bookkeepers === langLedger.bookkeepers &&
+        langView.total === langLedger.total &&
+        langView.rowIds.join(',') === langLedger.rowIds.join(','),
+      langView.total + '/' + langView.rowIds.length
+    );
+    check(
+      '语言卡片标记当前语言',
+      langView.cards.length === 2 &&
+        langView.cards.find((card) => card.value === 'en').active &&
+        !langView.cards.find((card) => card.value === 'zh').active &&
+        langView.cards.every((card) => card.desc.length > 0),
+      JSON.stringify(langView.cards)
+    );
+
+    await closeSettings(cdp);
+    await cdp.evaluate(`(() => {
+      document.getElementById('amount').value = '';
+      document.getElementById('entry-form').requestSubmit();
+      return true;
+    })()`);
+    const langErrorView = await cdp.evaluate(`(() => ({
+      errorHidden: document.getElementById('amount-error').hidden,
+      errorText: document.getElementById('amount-error').textContent,
+      ariaInvalid: document.getElementById('amount').getAttribute('aria-invalid'),
+      placeholder: document.getElementById('place').placeholder
+    }))()`);
+    check(
+      '英文界面下校验错误与输入占位符也是英文',
+      !langErrorView.errorHidden &&
+        langErrorView.errorText === 'Enter an amount.' &&
+        langErrorView.ariaInvalid === 'true' &&
+        langErrorView.placeholder === 'e.g. Office, subway station',
+      langErrorView.errorText + '/' + langErrorView.placeholder
+    );
+
+    await addEntry(cdp, '1.00', '餐饮', '午饭');
+    const langEntryView = await cdp.evaluate(`(() => ({
+      toastVisible: !document.getElementById('toast').hidden,
+      toastText: document.getElementById('toast-message').textContent,
+      countText: document.getElementById('total-count').textContent,
+      listCount: document.getElementById('list-count').textContent,
+      firstCategory: (document.querySelector('#entry-list .entry .entry-category') || {}).textContent,
+      firstNote: (document.querySelector('#entry-list .entry .entry-note') || {}).textContent,
+      firstBookkeeper: (document.querySelector('#entry-list .entry .entry-bookkeeper') || {}).textContent,
+      deleteLabel: (document.querySelector('#entry-list .entry .entry-delete') || {}).getAttribute
+        ? document.querySelector('#entry-list .entry .entry-delete').getAttribute('aria-label')
+        : ''
+    }))()`);
+    check(
+      '英文界面新增记录：提示、计数为英文，分类与备注等用户数据保持原文',
+      langEntryView.toastVisible &&
+        langEntryView.toastText === 'Added 餐饮 ¥1.00' &&
+        / entries$/.test(langEntryView.countText) &&
+        / entries$/.test(langEntryView.listCount) &&
+        langEntryView.firstCategory === '餐饮' &&
+        langEntryView.firstNote === '午饭' &&
+        langEntryView.firstBookkeeper.indexOf('by ') === 0 &&
+        langEntryView.deleteLabel.indexOf('Delete the 餐饮 ') === 0,
+      JSON.stringify(langEntryView)
+    );
+
+    // 首屏无闪烁：core.js 执行前 <html lang> 已按已存语言设为 en。
+    const langTrap = await cdp.send('Page.addScriptToEvaluateOnNewDocument', {
+      source: `(() => {
+        let core;
+        Object.defineProperty(window, 'LedgerCore', {
+          configurable: true,
+          get() { return core; },
+          set(value) {
+            window.__langAtCoreLoad = document.documentElement.lang || '';
+            window.__readyStateAtLangCore = document.readyState;
+            core = value;
+          }
+        });
+      })();`
+    });
+    await reloadPage(cdp);
+    const langFirstPaint = await cdp.evaluate(`(() => ({
+      langAtCoreLoad: window.__langAtCoreLoad,
+      readyState: window.__readyStateAtLangCore,
+      langNow: document.documentElement.lang,
+      heading: (document.querySelector('h1') || {}).textContent,
+      countText: document.getElementById('total-count').textContent,
+      langStored: localStorage.getItem(window.LedgerCore.LANG_STORAGE_KEY)
+    }))()`);
+    await cdp.send('Page.removeScriptToEvaluateOnNewDocument', { identifier: langTrap.identifier });
+    check(
+      '刷新后语言保留：core.js 执行前 <html lang> 已按已存语言设为 en',
+      langFirstPaint.langAtCoreLoad === 'en' &&
+        langFirstPaint.readyState === 'loading' &&
+        langFirstPaint.langNow === 'en' &&
+        langFirstPaint.heading === 'Ledger' &&
+        / entries$/.test(langFirstPaint.countText) &&
+        JSON.parse(langFirstPaint.langStored).lang === 'en',
+      JSON.stringify(langFirstPaint)
+    );
+
+    await openSettings(cdp);
+    await cdp.evaluate(`(() => {
+      document.getElementById('tab-lang').click();
+      document.querySelector('#lang-list .lang-option[data-lang-choice="zh"]').click();
+      return true;
+    })()`);
+    await delay(100);
+    const backToZh = await cdp.evaluate(`(() => ({
+      htmlLang: document.documentElement.lang,
+      heading: (document.querySelector('h1') || {}).textContent,
+      submitText: document.querySelector('#entry-form button[type="submit"]').textContent,
+      toastText: document.getElementById('toast-message').textContent,
+      langStored: localStorage.getItem(window.LedgerCore.LANG_STORAGE_KEY),
+      title: document.getElementById('settings-title').textContent
+    }))()`);
+    check(
+      '切回中文立即生效并保留页签上下文',
+      backToZh.htmlLang === 'zh-CN' &&
+        backToZh.heading === '记账本' &&
+        backToZh.submitText === '添加记录' &&
+        backToZh.toastText === '已切换语言为「中文」' &&
+        backToZh.title === '语言设置' &&
+        JSON.parse(backToZh.langStored).lang === 'zh',
+      JSON.stringify(backToZh)
+    );
+    await closeSettings(cdp);
+
+    await cdp.evaluate("localStorage.setItem(window.LedgerCore.LANG_STORAGE_KEY, '{oops'); true");
+    await reloadPage(cdp);
+    langView = await cdp.evaluate(`(() => ({
+      htmlLang: document.documentElement.lang,
+      heading: (document.querySelector('h1') || {}).textContent,
+      bannerVisible: !document.getElementById('banner').hidden,
+      bannerText: document.getElementById('banner-text').textContent,
+      langStored: localStorage.getItem(window.LedgerCore.LANG_STORAGE_KEY),
+      entries: localStorage.getItem(window.LedgerCore.STORAGE_KEY)
+    }))()`);
+    check(
+      '坏语言配置回退中文并提示，不改写原始数据',
+      langView.htmlLang === 'zh-CN' &&
+        langView.heading === '记账本' &&
+        langView.bannerVisible &&
+        langView.bannerText === '语言设置无法读取，已恢复为默认中文。' &&
+        langView.langStored === '{oops' &&
+        JSON.parse(langView.entries).entries.length === langLedger.rowIds.length + 1,
+      langView.bannerText
+    );
+
+    await cdp.evaluate(
+      `localStorage.setItem(window.LedgerCore.LANG_STORAGE_KEY, JSON.stringify({ version: 1, lang: 'fr' })); true`
+    );
+    await reloadPage(cdp);
+    langView = await cdp.evaluate(`(() => ({
+      htmlLang: document.documentElement.lang,
+      bannerVisible: !document.getElementById('banner').hidden,
+      bannerText: document.getElementById('banner-text').textContent
+    }))()`);
+    check(
+      '未知语言值回退中文并提示',
+      langView.htmlLang === 'zh-CN' &&
+        langView.bannerVisible &&
+        langView.bannerText === '语言设置无法读取，已恢复为默认中文。',
+      langView.htmlLang + '/' + langView.bannerText
+    );
+
+    await cdp.evaluate('localStorage.removeItem(window.LedgerCore.LANG_STORAGE_KEY); true');
+    await reloadPage(cdp);
+    langView = await cdp.evaluate(`(() => ({
+      htmlLang: document.documentElement.lang,
+      heading: (document.querySelector('h1') || {}).textContent,
+      bannerVisible: !document.getElementById('banner').hidden
+    }))()`);
+    check(
+      '无语言配置时按默认中文加载且无提示',
+      langView.htmlLang === 'zh-CN' && langView.heading === '记账本' && !langView.bannerVisible,
+      JSON.stringify(langView)
+    );
+
+    await cdp.evaluate(
+      `localStorage.setItem(window.LedgerCore.LANG_STORAGE_KEY, JSON.stringify({ version: 1, lang: 'en' })); true`
+    );
+    await reloadPage(cdp);
+    await cdp.send('Emulation.setDeviceMetricsOverride', {
+      width: 420,
+      height: 900,
+      deviceScaleFactor: 1,
+      mobile: true
+    });
+    await openSettings(cdp);
+    await cdp.evaluate(`(() => {
+      document.getElementById('tab-lang').click();
+      return true;
+    })()`);
+    await delay(100);
+    const mobileLangView = await cdp.evaluate(`(() => {
+      const dialog = document.getElementById('settings-dialog');
+      const rect = dialog.getBoundingClientRect();
+      const cards = Array.from(document.querySelectorAll('#lang-list .lang-option'));
+      const rects = cards.map((card) => card.getBoundingClientRect());
+      return {
+        open: !document.getElementById('settings-backdrop').hidden,
+        width: rect.width,
+        cardCount: cards.length,
+        cardWidth: rects.length ? Math.min.apply(null, rects.map((item) => item.width)) : 0,
+        cardHeight: rects.length ? Math.min.apply(null, rects.map((item) => item.height)) : 0,
+        scrollWidth: document.documentElement.scrollWidth
+      };
+    })()`);
+    check(
+      '420px 移动端英文语言设置可用',
+      mobileLangView.open &&
+        mobileLangView.width <= 420 &&
+        mobileLangView.cardCount === 2 &&
+        mobileLangView.cardWidth > 0 &&
+        mobileLangView.cardHeight > 0,
+      JSON.stringify(mobileLangView)
+    );
+    await closeSettings(cdp);
+    const mobileEnglishPage = await cdp.evaluate(`(() => ({
+      htmlLang: document.documentElement.lang,
+      scrollWidth: document.documentElement.scrollWidth,
+      bodyWidth: document.body.getBoundingClientRect().width
+    }))()`);
+    check(
+      '420px 英文界面不造成横向溢出',
+      mobileEnglishPage.htmlLang === 'en' &&
+        mobileEnglishPage.scrollWidth <= 421 &&
+        mobileEnglishPage.bodyWidth <= 420,
+      JSON.stringify(mobileEnglishPage)
+    );
+    await cdp.send('Emulation.clearDeviceMetricsOverride');
+
     check('页面无未捕获异常', pageErrors.length === 0, pageErrors.join(' | '));
 
     console.log('\n' + passed + ' passed, ' + failed + ' failed');
