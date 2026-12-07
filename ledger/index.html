@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#0a0d12">
-<title>记账本</title>
+<title data-i18n="app.title">记账本</title>
 <link rel="stylesheet" href="styles.css">
 <script>
   // 首屏先应用已保存的皮肤，避免先按默认皮肤绘制再切换。
@@ -24,14 +24,30 @@
     }
   })();
 </script>
+<script>
+  // 首屏先按已保存的语言声明 <html lang>，避免先按中文声明再切换。
+  (function () {
+    try {
+      var raw = window.localStorage.getItem('orcabot.ledger.lang.v1');
+      if (!raw) return;
+      var data = JSON.parse(raw);
+      if (!data || data.version !== 1) return;
+      if (data.lang === 'en') {
+        document.documentElement.lang = 'en';
+      } else if (data.lang === 'zh') {
+        document.documentElement.lang = 'zh-CN';
+      }
+    } catch (error) {}
+  })();
+</script>
 </head>
 <body>
 <div class="app">
   <header class="app-header">
     <div class="brand">
       <p class="eyebrow">LOCAL LEDGER</p>
-      <h1>记账本</h1>
-      <p class="subtitle">记录保存在本机浏览器 · 金额按“分”精确计算</p>
+      <h1 data-i18n="app.title">记账本</h1>
+      <p class="subtitle" data-i18n="app.subtitle">记录保存在本机浏览器 · 金额按“分”精确计算</p>
     </div>
     <div class="header-side">
       <button
@@ -39,9 +55,10 @@
         id="settings-open"
         type="button"
         aria-haspopup="dialog"
-        aria-controls="settings-dialog">设置</button>
+        aria-controls="settings-dialog"
+        data-i18n="app.settings">设置</button>
       <div class="total-card" aria-live="polite">
-        <span class="total-label">合计支出</span>
+        <span class="total-label" data-i18n="total.label">合计支出</span>
         <span class="total-value"><span class="currency">¥</span><span id="total-amount">0.00</span></span>
         <span class="total-count" id="total-count">0 笔</span>
       </div>
@@ -50,15 +67,15 @@
 
   <div class="banner" id="banner" role="status" hidden>
     <span class="banner-text" id="banner-text"></span>
-    <button class="banner-close" id="banner-close" type="button" aria-label="关闭提示">×</button>
+    <button class="banner-close" id="banner-close" type="button" data-i18n-aria-label="banner.close">×</button>
   </div>
 
   <main class="layout">
     <section class="card form-card" aria-labelledby="form-title">
-      <h2 id="form-title">记一笔</h2>
+      <h2 id="form-title" data-i18n="form.title">记一笔</h2>
       <form id="entry-form" novalidate>
         <div class="field">
-          <label for="amount">金额（元）<span class="required" aria-hidden="true">*</span></label>
+          <label for="amount"><span data-i18n="form.amount">金额（元）</span><span class="required" aria-hidden="true">*</span></label>
           <div class="amount-wrap">
             <span class="amount-prefix" aria-hidden="true">¥</span>
             <input
@@ -76,7 +93,7 @@
 
         <div class="field-row">
           <div class="field">
-            <label for="category">类别</label>
+            <label for="category" data-i18n="form.category">类别</label>
             <select id="category" name="category" aria-describedby="category-field-error">
               <option value="餐饮">餐饮</option>
               <option value="交通">交通</option>
@@ -88,7 +105,7 @@
             <p class="field-error" id="category-field-error" role="alert" hidden></p>
           </div>
           <div class="field">
-            <label for="date">日期</label>
+            <label for="date" data-i18n="form.date">日期</label>
             <input id="date" name="date" type="date" aria-describedby="date-error">
             <p class="field-error" id="date-error" role="alert" hidden></p>
           </div>
@@ -96,14 +113,14 @@
 
         <div class="field-row">
           <div class="field">
-            <label for="bookkeeper">记账人<span class="required" aria-hidden="true">*</span></label>
+            <label for="bookkeeper"><span data-i18n="form.bookkeeper">记账人</span><span class="required" aria-hidden="true">*</span></label>
             <select id="bookkeeper" name="bookkeeper" aria-describedby="bookkeeper-field-error" aria-required="true">
               <option value="我">我</option>
             </select>
             <p class="field-error" id="bookkeeper-field-error" role="alert" hidden></p>
           </div>
           <div class="field">
-            <label for="mood">心情（可选）</label>
+            <label for="mood" data-i18n="form.mood">心情（可选）</label>
             <select id="mood" name="mood">
               <option value="">未记录</option>
               <option value="happy">😄 开心</option>
@@ -115,7 +132,7 @@
         </div>
 
         <div class="field">
-          <label for="weather">天气（可选）</label>
+          <label for="weather" data-i18n="form.weather">天气（可选）</label>
           <!-- 选项由 app.js 依据 Core.WEATHERS 生成，避免与核心清单重复维护。 -->
           <select id="weather" name="weather">
             <option value="">未记录</option>
@@ -123,46 +140,47 @@
         </div>
 
         <div class="field">
-          <label for="place">地点（可选）</label>
+          <label for="place" data-i18n="form.place">地点（可选）</label>
           <input
             id="place"
             name="place"
             type="text"
             autocomplete="off"
             placeholder="例如：公司、地铁站"
+            data-i18n-placeholder="form.placePlaceholder"
             aria-describedby="place-error">
           <p class="field-error" id="place-error" role="alert" hidden></p>
         </div>
 
         <div class="field">
-          <label for="note">备注</label>
-          <input id="note" name="note" type="text" maxlength="80" autocomplete="off" placeholder="可选，例如：午饭" aria-describedby="note-error">
+          <label for="note" data-i18n="form.note">备注</label>
+          <input id="note" name="note" type="text" maxlength="80" autocomplete="off" placeholder="可选，例如：午饭" data-i18n-placeholder="form.notePlaceholder" aria-describedby="note-error">
           <p class="field-error" id="note-error" role="alert" hidden></p>
         </div>
 
-        <button class="btn-primary" type="submit">添加记录</button>
+        <button class="btn-primary" type="submit" data-i18n="form.submit">添加记录</button>
       </form>
     </section>
 
     <section class="card stats-card" aria-labelledby="stats-title">
-      <h2 id="stats-title">按类别统计支出</h2>
+      <h2 id="stats-title" data-i18n="stats.title">按类别统计支出</h2>
       <div class="stats" id="stats"></div>
-      <p class="empty-state" id="stats-empty">还没有支出，分类统计会显示在这里。</p>
+      <p class="empty-state" id="stats-empty" data-i18n="stats.empty">还没有支出，分类统计会显示在这里。</p>
     </section>
 
     <section class="card list-card" aria-labelledby="list-title">
       <div class="list-header">
-        <h2 id="list-title">明细</h2>
+        <h2 id="list-title" data-i18n="list.title">明细</h2>
         <div class="list-tools">
-          <label class="visually-hidden" for="filter-category">按分类筛选</label>
+          <label class="visually-hidden" for="filter-category" data-i18n="filter.categoryLabel">按分类筛选</label>
           <select id="filter-category" class="filter-select">
             <option value="">全部类别</option>
           </select>
-          <label class="visually-hidden" for="filter-bookkeeper">按记账人筛选</label>
+          <label class="visually-hidden" for="filter-bookkeeper" data-i18n="filter.bookkeeperLabel">按记账人筛选</label>
           <select id="filter-bookkeeper" class="filter-select">
             <option value="">全部记账人</option>
           </select>
-          <label class="visually-hidden" for="filter-mood">按心情筛选</label>
+          <label class="visually-hidden" for="filter-mood" data-i18n="filter.moodLabel">按心情筛选</label>
           <select id="filter-mood" class="filter-select">
             <option value="">全部心情</option>
             <option value="__unrecorded__">未记录</option>
@@ -171,12 +189,12 @@
             <option value="heartache">😣 心疼</option>
             <option value="impulsive">😡 冲动</option>
           </select>
-          <label class="visually-hidden" for="filter-weather">按天气筛选</label>
+          <label class="visually-hidden" for="filter-weather" data-i18n="filter.weatherLabel">按天气筛选</label>
           <!-- 选项由 app.js 依据 Core.WEATHERS 生成，避免与核心清单重复维护。 -->
           <select id="filter-weather" class="filter-select">
             <option value="">全部天气</option>
           </select>
-          <label class="visually-hidden" for="filter-place">按地点筛选</label>
+          <label class="visually-hidden" for="filter-place" data-i18n="filter.placeLabel">按地点筛选</label>
           <!-- 地点选项完全由 app.js 从已有记录动态生成，不写死在页面里。 -->
           <select id="filter-place" class="filter-select">
             <option value="">全部地点</option>
@@ -185,12 +203,12 @@
         </div>
       </div>
       <ul class="entry-list" id="entry-list"></ul>
-      <p class="empty-state" id="empty-state">还没有记录，先记一笔吧。</p>
+      <p class="empty-state" id="empty-state" data-i18n="list.empty">还没有记录，先记一笔吧。</p>
     </section>
   </main>
 
   <footer class="app-footer">
-    <span>数据仅保存在本机浏览器（localStorage），不会上传。</span>
+    <span data-i18n="footer.note">数据仅保存在本机浏览器（localStorage），不会上传。</span>
   </footer>
 </div>
 
@@ -204,34 +222,45 @@
     aria-describedby="settings-hint">
     <header class="modal-header">
       <div>
-        <h2 id="settings-title">分类管理</h2>
-        <p class="modal-hint" id="settings-hint">名称 1–12 个字符，最多 50 个分类，不能重名；有记录使用的分类不能删除。</p>
+        <h2 id="settings-title" data-i18n="settings.categoriesTitle">分类管理</h2>
+        <p class="modal-hint" id="settings-hint" data-i18n="settings.categoriesHint">名称 1–12 个字符，最多 50 个分类，不能重名；有记录使用的分类不能删除。</p>
       </div>
-      <button class="modal-close" id="settings-close" type="button" aria-label="关闭设置">×</button>
+      <button class="modal-close" id="settings-close" type="button" data-i18n-aria-label="settings.close">×</button>
     </header>
 
-    <div class="settings-tabs" role="tablist" aria-label="设置分类">
+    <div class="settings-tabs" role="tablist" data-i18n-aria-label="settings.tabsLabel">
       <button
         class="settings-tab is-active"
         id="tab-categories"
         type="button"
         role="tab"
         aria-selected="true"
-        aria-controls="category-panel">分类</button>
+        aria-controls="category-panel"
+        data-i18n="tabs.categories">分类</button>
       <button
         class="settings-tab"
         id="tab-bookkeepers"
         type="button"
         role="tab"
         aria-selected="false"
-        aria-controls="bookkeeper-panel">记账人</button>
+        aria-controls="bookkeeper-panel"
+        data-i18n="tabs.bookkeepers">记账人</button>
       <button
         class="settings-tab"
         id="tab-skins"
         type="button"
         role="tab"
         aria-selected="false"
-        aria-controls="skin-panel">皮肤</button>
+        aria-controls="skin-panel"
+        data-i18n="tabs.skins">皮肤</button>
+      <button
+        class="settings-tab"
+        id="tab-lang"
+        type="button"
+        role="tab"
+        aria-selected="false"
+        aria-controls="lang-panel"
+        data-i18n="tabs.lang">语言</button>
     </div>
 
     <div id="category-panel" role="tabpanel" aria-labelledby="tab-categories">
@@ -242,9 +271,11 @@
             type="text"
             autocomplete="off"
             placeholder="新分类名称（1–12 个字符）"
+            data-i18n-placeholder="category.newPlaceholder"
             aria-label="新分类名称"
+            data-i18n-aria-label="category.newLabel"
             aria-describedby="category-error">
-          <button class="btn-secondary" type="submit">添加分类</button>
+          <button class="btn-secondary" type="submit" data-i18n="category.add">添加分类</button>
         </div>
         <p class="field-error" id="category-error" role="alert" hidden></p>
       </form>
@@ -260,9 +291,11 @@
             type="text"
             autocomplete="off"
             placeholder="新记账人名称（1–12 个字符）"
+            data-i18n-placeholder="bookkeeper.newPlaceholder"
             aria-label="新记账人名称"
+            data-i18n-aria-label="bookkeeper.newLabel"
             aria-describedby="bookkeeper-error">
-          <button class="btn-secondary" type="submit">添加记账人</button>
+          <button class="btn-secondary" type="submit" data-i18n="bookkeeper.add">添加记账人</button>
         </div>
         <p class="field-error" id="bookkeeper-error" role="alert" hidden></p>
       </form>
@@ -272,18 +305,22 @@
 
     <div id="skin-panel" role="tabpanel" aria-labelledby="tab-skins" hidden>
       <!-- 皮肤卡片由 app.js 依据 Core.SKINS 生成，避免与核心清单重复维护。 -->
-      <div class="skin-grid" id="skin-list" role="group" aria-label="皮肤列表"></div>
+      <div class="skin-grid" id="skin-list" role="group" data-i18n-aria-label="skin.listLabel"></div>
+    </div>
+
+    <div id="lang-panel" role="tabpanel" aria-labelledby="tab-lang" hidden>
+      <div class="skin-grid" id="lang-list" role="group" data-i18n-aria-label="lang.listLabel"></div>
     </div>
   </section>
 </div>
 
 <div class="toast" id="toast" role="status" aria-live="polite" hidden>
   <span class="toast-message" id="toast-message"></span>
-  <button class="toast-undo" id="toast-undo" type="button">撤销</button>
+  <button class="toast-undo" id="toast-undo" type="button" data-i18n="toast.undo">撤销</button>
 </div>
 
 <noscript>
-  <p class="noscript">记账本需要启用 JavaScript 才能使用。</p>
+  <p class="noscript" data-i18n="app.noscript">记账本需要启用 JavaScript 才能使用。</p>
 </noscript>
 
 <script src="core.js"></script>

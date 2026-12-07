@@ -1458,6 +1458,482 @@
     }
   }
 
+  var LANG_STORAGE_KEY = 'orcabot.ledger.lang.v1';
+  var LANG_STORAGE_VERSION = 1;
+
+  var LANGS = Object.freeze([
+    Object.freeze({ value: 'zh', label: '中文', bcp47: 'zh-CN' }),
+    Object.freeze({ value: 'en', label: 'English', bcp47: 'en' })
+  ]);
+  var LANG_VALUES = Object.freeze(
+    LANGS.map(function (lang) {
+      return lang.value;
+    })
+  );
+  var DEFAULT_LANG = 'zh';
+
+  var MESSAGES = Object.freeze({
+    zh: Object.freeze({
+      'app.title': '记账本',
+      'app.subtitle': '记录保存在本机浏览器 · 金额按“分”精确计算',
+      'app.settings': '设置',
+      'app.noscript': '记账本需要启用 JavaScript 才能使用。',
+      'total.label': '合计支出',
+      'total.count': '{count} 笔',
+      'banner.close': '关闭提示',
+      'form.title': '记一笔',
+      'form.amount': '金额（元）',
+      'form.category': '类别',
+      'form.date': '日期',
+      'form.bookkeeper': '记账人',
+      'form.mood': '心情（可选）',
+      'form.weather': '天气（可选）',
+      'form.place': '地点（可选）',
+      'form.placePlaceholder': '例如：公司、地铁站',
+      'form.note': '备注',
+      'form.notePlaceholder': '可选，例如：午饭',
+      'form.submit': '添加记录',
+      'stats.title': '按类别统计支出',
+      'stats.empty': '还没有支出，分类统计会显示在这里。',
+      'list.title': '明细',
+      'list.empty': '还没有记录，先记一笔吧。',
+      'list.emptyFiltered': '「{name}」下还没有记录。',
+      'list.emptyMultiFilter': '当前筛选下还没有记录。',
+      'list.count': '{count} 笔记录',
+      'list.countFiltered': '{shown} / {total} 笔记录',
+      'filter.categoryLabel': '按分类筛选',
+      'filter.allCategories': '全部类别',
+      'filter.bookkeeperLabel': '按记账人筛选',
+      'filter.allBookkeepers': '全部记账人',
+      'filter.moodLabel': '按心情筛选',
+      'filter.allMoods': '全部心情',
+      'filter.weatherLabel': '按天气筛选',
+      'filter.allWeathers': '全部天气',
+      'filter.placeLabel': '按地点筛选',
+      'filter.allPlaces': '全部地点',
+      'common.unrecorded': '未记录',
+      'common.inUse': '使用中',
+      'common.listSeparator': '；',
+      'bookkeeper.unassigned': '未指定',
+      'bookkeeper.prefix': '记账人 {name}',
+      'entry.noNote': '无备注',
+      'entry.deleteLabel': '删除 {category} {date} {amount} 这条记录',
+      'entry.deleted': '已删除 {category} {amount}',
+      'entry.added': '已记一笔 {category} {amount}',
+      'entry.restored': '已恢复删除的记录',
+      'toast.undo': '撤销',
+      'toast.langChanged': '已切换语言为「{name}」',
+      'toast.skinChanged': '已切换皮肤为「{name}」',
+      'toast.categoryAdded': '已添加分类「{name}」',
+      'toast.categoryDeleted': '已删除分类「{name}」',
+      'toast.bookkeeperAdded': '已添加记账人「{name}」',
+      'toast.bookkeeperDeleted': '已删除记账人「{name}」',
+      'toast.renamed': '已将「{from}」改名为「{to}」',
+      'category.default': '默认',
+      'category.usage': '{count} 笔记录',
+      'category.newPlaceholder': '新分类名称（1–12 个字符）',
+      'category.newLabel': '新分类名称',
+      'category.add': '添加分类',
+      'category.renameLabel': '分类「{name}」的新名称',
+      'bookkeeper.newPlaceholder': '新记账人名称（1–12 个字符）',
+      'bookkeeper.newLabel': '新记账人名称',
+      'bookkeeper.add': '添加记账人',
+      'bookkeeper.renameLabel': '记账人「{name}」的新名称',
+      'bookkeeper.avatarLabel': '记账人「{name}」的头像',
+      'action.save': '保存',
+      'action.cancel': '取消',
+      'action.rename': '改名',
+      'action.delete': '删除',
+      'avatar.fox': '狐狸',
+      'avatar.cat': '小猫',
+      'avatar.dog': '小狗',
+      'avatar.panda': '熊猫',
+      'avatar.rabbit': '兔子',
+      'avatar.bear': '小熊',
+      'avatar.koala': '考拉',
+      'avatar.tiger': '老虎',
+      'mood.happy': '开心',
+      'mood.calm': '平静',
+      'mood.heartache': '心疼',
+      'mood.impulsive': '冲动',
+      'weather.sunny': '晴',
+      'weather.cloudy': '多云',
+      'weather.overcast': '阴',
+      'weather.rain': '雨',
+      'weather.snow': '雪',
+      'skin.listLabel': '皮肤列表',
+      'skin.ink.label': '墨夜',
+      'skin.ink.description': '深色，默认皮肤',
+      'skin.paper.label': '纸白',
+      'skin.paper.description': '明亮纸面，清晰配色',
+      'skin.matcha.label': '抹茶',
+      'skin.matcha.description': '柔和绿色纸面',
+      'skin.sakura.label': '樱花',
+      'skin.sakura.description': '淡粉纸面',
+      'lang.listLabel': '语言列表',
+      'lang.zh.description': '界面文字使用简体中文',
+      'lang.en.description': '界面文字使用英文',
+      'settings.tabsLabel': '设置分类',
+      'settings.close': '关闭设置',
+      'settings.categoriesTitle': '分类管理',
+      'settings.categoriesHint': '名称 1–12 个字符，最多 50 个分类，不能重名；有记录使用的分类不能删除。',
+      'settings.bookkeepersTitle': '记账人管理',
+      'settings.bookkeepersHint':
+        '名称 1–12 个字符，最多 50 个记账人，不能重名；有记录使用的记账人不能删除，至少保留 1 个。',
+      'settings.skinsTitle': '皮肤设置',
+      'settings.skinsHint': '选择一套界面皮肤，点击立即生效；偏好保存在本机浏览器。',
+      'settings.langTitle': '语言设置',
+      'settings.langHint': '选择界面语言，点击立即生效；只影响界面文字，不改动账本数据。',
+      'tabs.categories': '分类',
+      'tabs.bookkeepers': '记账人',
+      'tabs.skins': '皮肤',
+      'tabs.lang': '语言',
+      'footer.note': '数据仅保存在本机浏览器（localStorage），不会上传。',
+      'banner.entriesSaveFailed': '无法写入本地存储（可能空间已满或被浏览器限制），新记录可能在刷新后丢失。',
+      'banner.categoriesSaveFailed': '无法保存分类设置（可能空间已满或被浏览器限制），分类改动可能在刷新后丢失。',
+      'banner.bookkeepersSaveFailed': '无法保存记账人设置（可能空间已满或被浏览器限制），记账人改动可能在刷新后丢失。',
+      'banner.skinSaveFailed': '无法保存皮肤设置（可能空间已满或被浏览器限制），皮肤改动可能在刷新后丢失。',
+      'banner.langSaveFailed': '无法保存语言设置（可能空间已满或被浏览器限制），语言偏好可能在刷新后丢失。',
+      'banner.storageUnavailable': '当前浏览器无法使用本地存储，记录只在本次页面有效，刷新后会丢失。',
+      'banner.entriesCorrupt': '本地数据格式异常，已忽略损坏内容，从空账本开始。',
+      'banner.categoriesUnreadable': '分类设置无法读取，已恢复为默认分类。',
+      'banner.bookkeepersUnreadable': '记账人设置无法读取，已恢复为默认记账人。',
+      'banner.skinUnreadable': '皮肤设置无法读取，已恢复为默认皮肤。',
+      'banner.langUnreadable': '语言设置无法读取，已恢复为默认中文。',
+      'banner.repaired': '本地数据已自动修复：{details}。',
+      'banner.repairedFields': '{count} 条记录字段缺失，已自动补齐',
+      'banner.repairedDropped': '{count} 条无效记录已忽略',
+      'error.amount.empty': '请输入金额。',
+      'error.amount.invalid': '金额必须是数字，例如 12.50。',
+      'error.amount.too-many-decimals': '金额最多两位小数。',
+      'error.amount.not-positive': '金额必须大于 0。',
+      'error.amount.too-large': '金额过大，单笔不能超过 9,999,999,999.99 元。',
+      'error.amount.generic': '金额无效。',
+      'error.category.empty': '分类名称不能为空。',
+      'error.category.invalid': '分类名称不能包含换行或控制字符。',
+      'error.category.too-long': '分类名称不能超过 {max} 个字符。',
+      'error.category.too-many': '分类数量已达上限（最多 {max} 个）。',
+      'error.category.duplicate': '已存在同名分类。',
+      'error.category.missing': '分类不存在，可能已被删除。',
+      'error.category.in-use': '该分类还有记录，无法删除。',
+      'error.category.in-use-count': '「{name}」还有 {count} 笔记录，无法删除。',
+      'error.category.last': '至少要保留一个分类。',
+      'error.category.generic': '分类名称无效。',
+      'error.category.deleteFailed': '无法删除该分类。',
+      'error.category.choose': '请选择有效的分类。',
+      'error.bookkeeper.empty': '记账人名称不能为空。',
+      'error.bookkeeper.invalid': '记账人名称不能包含换行或控制字符。',
+      'error.bookkeeper.too-long': '记账人名称不能超过 {max} 个字符。',
+      'error.bookkeeper.too-many': '记账人数量已达上限（最多 {max} 个）。',
+      'error.bookkeeper.duplicate': '已存在同名记账人。',
+      'error.bookkeeper.reserved': '「未指定」是保留名称，请换一个名称。',
+      'error.bookkeeper.missing': '记账人不存在，可能已被删除。',
+      'error.bookkeeper.in-use': '该记账人还有记录，无法删除。',
+      'error.bookkeeper.in-use-count': '「{name}」还有 {count} 笔记录，无法删除。',
+      'error.bookkeeper.last': '至少要保留一个记账人。',
+      'error.bookkeeper.generic': '记账人名称无效。',
+      'error.bookkeeper.deleteFailed': '无法删除该记账人。',
+      'error.bookkeeper.choose': '请选择有效的记账人。',
+      'error.place.empty': '地点不能只有空格，请填写内容或留空。',
+      'error.place.too-long': '地点不能超过 {max} 个字符。',
+      'error.place.reserved': '「{label}」是保留名称，请换一个地点。',
+      'error.place.reservedInternal': '「{value}」是系统保留值，请换一个地点。',
+      'error.place.invalid': '请输入有效的地点。',
+      'error.date.invalid': '请选择有效日期。',
+      'error.note.too-long': '备注不能超过 {max} 个字符。'
+    }),
+    en: Object.freeze({
+      'app.title': 'Ledger',
+      'app.subtitle': 'Entries stay in this browser · amounts counted in exact cents',
+      'app.settings': 'Settings',
+      'app.noscript': 'This ledger needs JavaScript enabled.',
+      'total.label': 'Total spent',
+      'total.count': '{count} entries',
+      'banner.close': 'Close notice',
+      'form.title': 'New entry',
+      'form.amount': 'Amount (CNY)',
+      'form.category': 'Category',
+      'form.date': 'Date',
+      'form.bookkeeper': 'Bookkeeper',
+      'form.mood': 'Mood (optional)',
+      'form.weather': 'Weather (optional)',
+      'form.place': 'Place (optional)',
+      'form.placePlaceholder': 'e.g. Office, subway station',
+      'form.note': 'Note',
+      'form.notePlaceholder': 'Optional, e.g. Lunch',
+      'form.submit': 'Add entry',
+      'stats.title': 'Spending by category',
+      'stats.empty': 'No spending yet. Category totals will appear here.',
+      'list.title': 'Entries',
+      'list.empty': 'No entries yet. Add your first one.',
+      'list.emptyFiltered': 'No entries for “{name}”.',
+      'list.emptyMultiFilter': 'No entries match the current filters.',
+      'list.count': '{count} entries',
+      'list.countFiltered': '{shown} / {total} entries',
+      'filter.categoryLabel': 'Filter by category',
+      'filter.allCategories': 'All categories',
+      'filter.bookkeeperLabel': 'Filter by bookkeeper',
+      'filter.allBookkeepers': 'All bookkeepers',
+      'filter.moodLabel': 'Filter by mood',
+      'filter.allMoods': 'All moods',
+      'filter.weatherLabel': 'Filter by weather',
+      'filter.allWeathers': 'All weather',
+      'filter.placeLabel': 'Filter by place',
+      'filter.allPlaces': 'All places',
+      'common.unrecorded': 'Not recorded',
+      'common.inUse': 'In use',
+      'common.listSeparator': '; ',
+      'bookkeeper.unassigned': 'Unassigned',
+      'bookkeeper.prefix': 'by {name}',
+      'entry.noNote': 'No note',
+      'entry.deleteLabel': 'Delete the {category} {date} {amount} entry',
+      'entry.deleted': 'Deleted {category} {amount}',
+      'entry.added': 'Added {category} {amount}',
+      'entry.restored': 'Entry restored',
+      'toast.undo': 'Undo',
+      'toast.langChanged': 'Language switched to {name}',
+      'toast.skinChanged': 'Skin switched to {name}',
+      'toast.categoryAdded': 'Added category “{name}”',
+      'toast.categoryDeleted': 'Deleted category “{name}”',
+      'toast.bookkeeperAdded': 'Added bookkeeper “{name}”',
+      'toast.bookkeeperDeleted': 'Deleted bookkeeper “{name}”',
+      'toast.renamed': 'Renamed “{from}” to “{to}”',
+      'category.default': 'Default',
+      'category.usage': '{count} entries',
+      'category.newPlaceholder': 'New category name (1–12 characters)',
+      'category.newLabel': 'New category name',
+      'category.add': 'Add category',
+      'category.renameLabel': 'New name for category “{name}”',
+      'bookkeeper.newPlaceholder': 'New bookkeeper name (1–12 characters)',
+      'bookkeeper.newLabel': 'New bookkeeper name',
+      'bookkeeper.add': 'Add bookkeeper',
+      'bookkeeper.renameLabel': 'New name for bookkeeper “{name}”',
+      'bookkeeper.avatarLabel': 'Avatar for bookkeeper “{name}”',
+      'action.save': 'Save',
+      'action.cancel': 'Cancel',
+      'action.rename': 'Rename',
+      'action.delete': 'Delete',
+      'avatar.fox': 'Fox',
+      'avatar.cat': 'Cat',
+      'avatar.dog': 'Dog',
+      'avatar.panda': 'Panda',
+      'avatar.rabbit': 'Rabbit',
+      'avatar.bear': 'Bear',
+      'avatar.koala': 'Koala',
+      'avatar.tiger': 'Tiger',
+      'mood.happy': 'Happy',
+      'mood.calm': 'Calm',
+      'mood.heartache': 'Heartache',
+      'mood.impulsive': 'Impulsive',
+      'weather.sunny': 'Sunny',
+      'weather.cloudy': 'Cloudy',
+      'weather.overcast': 'Overcast',
+      'weather.rain': 'Rain',
+      'weather.snow': 'Snow',
+      'skin.listLabel': 'Skin list',
+      'skin.ink.label': 'Ink night',
+      'skin.ink.description': 'Dark, the default skin',
+      'skin.paper.label': 'Paper white',
+      'skin.paper.description': 'Bright paper, crisp colors',
+      'skin.matcha.label': 'Matcha',
+      'skin.matcha.description': 'Soft green paper',
+      'skin.sakura.label': 'Sakura',
+      'skin.sakura.description': 'Pale pink paper',
+      'lang.listLabel': 'Language list',
+      'lang.zh.description': 'Interface in Simplified Chinese',
+      'lang.en.description': 'Interface in English',
+      'settings.tabsLabel': 'Settings sections',
+      'settings.close': 'Close settings',
+      'settings.categoriesTitle': 'Categories',
+      'settings.categoriesHint':
+        'Names are 1–12 characters, up to 50 categories, no duplicates; a category still used by an entry cannot be deleted.',
+      'settings.bookkeepersTitle': 'Bookkeepers',
+      'settings.bookkeepersHint':
+        'Names are 1–12 characters, up to 50 bookkeepers, no duplicates; a bookkeeper still used by an entry cannot be deleted, and at least one must remain.',
+      'settings.skinsTitle': 'Skins',
+      'settings.skinsHint': 'Pick a skin. It applies immediately and is saved in this browser.',
+      'settings.langTitle': 'Language',
+      'settings.langHint':
+        'Pick the interface language. It applies immediately and never changes ledger data.',
+      'tabs.categories': 'Categories',
+      'tabs.bookkeepers': 'Bookkeepers',
+      'tabs.skins': 'Skins',
+      'tabs.lang': 'Language',
+      'footer.note': 'Data stays in this browser (localStorage) and is never uploaded.',
+      'banner.entriesSaveFailed':
+        'Cannot write to local storage (it may be full or blocked); new entries may be lost after a refresh.',
+      'banner.categoriesSaveFailed':
+        'Cannot save category settings (storage may be full or blocked); changes may be lost after a refresh.',
+      'banner.bookkeepersSaveFailed':
+        'Cannot save bookkeeper settings (storage may be full or blocked); changes may be lost after a refresh.',
+      'banner.skinSaveFailed':
+        'Cannot save the skin setting (storage may be full or blocked); the choice may be lost after a refresh.',
+      'banner.langSaveFailed':
+        'Cannot save the language setting (storage may be full or blocked); the choice may be lost after a refresh.',
+      'banner.storageUnavailable':
+        'Local storage is unavailable; entries last only for this page load and will be lost after a refresh.',
+      'banner.entriesCorrupt':
+        'Local data is malformed; the damaged content was ignored and the ledger starts empty.',
+      'banner.categoriesUnreadable': 'Category settings could not be read; defaults restored.',
+      'banner.bookkeepersUnreadable': 'Bookkeeper settings could not be read; defaults restored.',
+      'banner.skinUnreadable': 'Skin settings could not be read; the default skin was restored.',
+      'banner.langUnreadable': 'Language settings could not be read; Chinese was restored.',
+      'banner.repaired': 'Local data was repaired automatically: {details}.',
+      'banner.repairedFields': '{count} entries had missing fields, now filled in',
+      'banner.repairedDropped': '{count} invalid entries ignored',
+      'error.amount.empty': 'Enter an amount.',
+      'error.amount.invalid': 'Amount must be a number, such as 12.50.',
+      'error.amount.too-many-decimals': 'Amount allows at most two decimals.',
+      'error.amount.not-positive': 'Amount must be greater than 0.',
+      'error.amount.too-large': 'Amount is too large; a single entry cannot exceed 9,999,999,999.99.',
+      'error.amount.generic': 'Invalid amount.',
+      'error.category.empty': 'Category name cannot be empty.',
+      'error.category.invalid': 'Category name cannot contain line breaks or control characters.',
+      'error.category.too-long': 'Category name cannot exceed {max} characters.',
+      'error.category.too-many': 'Category limit reached (at most {max}).',
+      'error.category.duplicate': 'A category with that name already exists.',
+      'error.category.missing': 'Category not found; it may have been deleted.',
+      'error.category.in-use': 'This category still has entries, so it cannot be deleted.',
+      'error.category.in-use-count': '“{name}” still has {count} entries, so it cannot be deleted.',
+      'error.category.last': 'At least one category must remain.',
+      'error.category.generic': 'Invalid category name.',
+      'error.category.deleteFailed': 'This category cannot be deleted.',
+      'error.category.choose': 'Choose a valid category.',
+      'error.bookkeeper.empty': 'Bookkeeper name cannot be empty.',
+      'error.bookkeeper.invalid': 'Bookkeeper name cannot contain line breaks or control characters.',
+      'error.bookkeeper.too-long': 'Bookkeeper name cannot exceed {max} characters.',
+      'error.bookkeeper.too-many': 'Bookkeeper limit reached (at most {max}).',
+      'error.bookkeeper.duplicate': 'A bookkeeper with that name already exists.',
+      'error.bookkeeper.reserved': '“未指定” is a reserved name; choose another.',
+      'error.bookkeeper.missing': 'Bookkeeper not found; it may have been deleted.',
+      'error.bookkeeper.in-use': 'This bookkeeper still has entries, so cannot be deleted.',
+      'error.bookkeeper.in-use-count': '“{name}” still has {count} entries, so cannot be deleted.',
+      'error.bookkeeper.last': 'At least one bookkeeper must remain.',
+      'error.bookkeeper.generic': 'Invalid bookkeeper name.',
+      'error.bookkeeper.deleteFailed': 'This bookkeeper cannot be deleted.',
+      'error.bookkeeper.choose': 'Choose a valid bookkeeper.',
+      'error.place.empty': 'Place cannot be only spaces; enter a value or leave it blank.',
+      'error.place.too-long': 'Place cannot exceed {max} characters.',
+      'error.place.reserved': '“{label}” is reserved; choose another place.',
+      'error.place.reservedInternal': '“{value}” is a system value; choose another place.',
+      'error.place.invalid': 'Enter a valid place.',
+      'error.date.invalid': 'Choose a valid date.',
+      'error.note.too-long': 'Note cannot exceed {max} characters.'
+    })
+  });
+
+  /**
+   * 把任意来源的语言值规范化为内部值。
+   * @param {*} raw
+   * @returns {string} zh | en | ''
+   */
+  function normalizeLang(raw) {
+    if (typeof raw !== 'string') {
+      return '';
+    }
+    var value = raw.trim();
+    return LANG_VALUES.indexOf(value) >= 0 ? value : '';
+  }
+
+  /**
+   * 取语言的完整描述（标签、BCP 47 代码）；未知值按默认语言。
+   * @param {*} raw
+   * @returns {{value: string, label: string, bcp47: string}}
+   */
+  function langInfo(raw) {
+    var value = normalizeLang(raw);
+    for (var i = 0; i < LANGS.length; i++) {
+      if (LANGS[i].value === value) {
+        return LANGS[i];
+      }
+    }
+    return LANGS[0];
+  }
+
+  /**
+   * 清洗任意来源的语言配置。任何结构问题都回退默认语言，绝不抛错。
+   * @param {*} raw
+   * @returns {{lang: string, issue: null|'invalid'}}
+   */
+  function sanitizeLang(raw) {
+    if (isPlainObject(raw) && raw.version === LANG_STORAGE_VERSION) {
+      var value = normalizeLang(raw.lang);
+      if (value !== '') {
+        return { lang: value, issue: null };
+      }
+    }
+    return { lang: DEFAULT_LANG, issue: 'invalid' };
+  }
+
+  /**
+   * 从 localStorage 读取语言配置，任何异常都降级为默认语言。
+   * @param {{getItem: function}} storage
+   * @returns {{lang: string, issue: null|'corrupt'|'invalid'|'unavailable'}}
+   */
+  function loadLang(storage) {
+    if (!storage || typeof storage.getItem !== 'function') {
+      return { lang: DEFAULT_LANG, issue: 'unavailable' };
+    }
+
+    var text;
+    try {
+      text = storage.getItem(LANG_STORAGE_KEY);
+    } catch (error) {
+      return { lang: DEFAULT_LANG, issue: 'unavailable' };
+    }
+
+    if (text === null || text === undefined || text === '') {
+      return { lang: DEFAULT_LANG, issue: null };
+    }
+
+    var parsed;
+    try {
+      parsed = JSON.parse(text);
+    } catch (error) {
+      return { lang: DEFAULT_LANG, issue: 'corrupt' };
+    }
+
+    return sanitizeLang(parsed);
+  }
+
+  /**
+   * 写入语言配置；存储不可用、配额不足或语言值非法时返回 false，不抛错。
+   * @param {{setItem: function}} storage
+   * @param {*} lang
+   * @returns {boolean}
+   */
+  function saveLang(storage, lang) {
+    var value = normalizeLang(lang);
+    if (!value || !storage || typeof storage.setItem !== 'function') {
+      return false;
+    }
+    try {
+      storage.setItem(LANG_STORAGE_KEY, JSON.stringify({ version: LANG_STORAGE_VERSION, lang: value }));
+      return true;
+    } catch (error) {
+      return false;
+    }
+  }
+
+  /**
+   * 取界面文案并替换 {name} 形式的占位符。
+   * 未知 lang 回退中文；缺 key 时返回 key 本身。
+   * @param {string} lang zh | en
+   * @param {string} key MESSAGES 里的稳定键
+   * @param {Object} [params] 占位符取值，例如 {count: 3}
+   * @returns {string}
+   */
+  function t(lang, key, params) {
+    var table = Object.prototype.hasOwnProperty.call(MESSAGES, lang) ? MESSAGES[lang] : MESSAGES[DEFAULT_LANG];
+    var text = Object.prototype.hasOwnProperty.call(table, key) ? table[key] : key;
+    if (!params || typeof text !== 'string') {
+      return text;
+    }
+    return text.replace(/\{(\w+)\}/g, function (match, name) {
+      return Object.prototype.hasOwnProperty.call(params, name) ? String(params[name]) : match;
+    });
+  }
+
   /**
    * 把任意来源的心情值规范化为内部值；缺失、非法值一律返回空字符串（未记录）。
    * @param {*} raw
@@ -1474,16 +1950,17 @@
   /**
    * 心情的展示文案：合法内部值返回「😄 开心」等，否则返回「未记录」。
    * @param {*} raw
+   * @param {string} [lang] 界面语言，缺省为中文
    * @returns {string}
    */
-  function moodLabel(raw) {
+  function moodLabel(raw, lang) {
     var value = normalizeMood(raw);
     for (var i = 0; i < MOODS.length; i++) {
       if (MOODS[i].value === value) {
-        return MOODS[i].emoji + ' ' + MOODS[i].label;
+        return MOODS[i].emoji + ' ' + t(lang, 'mood.' + value);
       }
     }
-    return UNRECORDED_MOOD_LABEL;
+    return t(lang, 'common.unrecorded');
   }
 
   /**
@@ -1529,16 +2006,17 @@
   /**
    * 天气的展示文案：合法内部值返回「☀️ 晴」等，否则返回「未记录」。
    * @param {*} raw
+   * @param {string} [lang] 界面语言，缺省为中文
    * @returns {string}
    */
-  function weatherLabel(raw) {
+  function weatherLabel(raw, lang) {
     var value = normalizeWeather(raw);
     for (var i = 0; i < WEATHERS.length; i++) {
       if (WEATHERS[i].value === value) {
-        return WEATHERS[i].emoji + ' ' + WEATHERS[i].label;
+        return WEATHERS[i].emoji + ' ' + t(lang, 'weather.' + value);
       }
     }
-    return UNRECORDED_WEATHER_LABEL;
+    return t(lang, 'common.unrecorded');
   }
 
   /**
@@ -1600,11 +2078,12 @@
   /**
    * 地点的展示文案：合法值原样返回，缺失或非法值返回「未记录」。
    * @param {*} raw
+   * @param {string} [lang] 界面语言，缺省为中文
    * @returns {string}
    */
-  function placeLabel(raw) {
+  function placeLabel(raw, lang) {
     var place = normalizePlace(raw);
-    return place === '' ? UNRECORDED_PLACE_LABEL : place;
+    return place === '' ? t(lang, 'common.unrecorded') : place;
   }
 
   /**
@@ -2366,6 +2845,17 @@
     sanitizeSkin: sanitizeSkin,
     loadSkin: loadSkin,
     saveSkin: saveSkin,
+    LANG_STORAGE_KEY: LANG_STORAGE_KEY,
+    LANG_STORAGE_VERSION: LANG_STORAGE_VERSION,
+    LANGS: LANGS,
+    LANG_VALUES: LANG_VALUES,
+    DEFAULT_LANG: DEFAULT_LANG,
+    normalizeLang: normalizeLang,
+    langInfo: langInfo,
+    sanitizeLang: sanitizeLang,
+    loadLang: loadLang,
+    saveLang: saveLang,
+    t: t,
     normalizeMood: normalizeMood,
     moodLabel: moodLabel,
     filterEntriesByMood: filterEntriesByMood,

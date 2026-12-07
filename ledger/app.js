@@ -18,44 +18,42 @@
     '其他': 'other'
   };
 
-  var AMOUNT_ERRORS = {
-    'empty': '请输入金额。',
-    'invalid': '金额必须是数字，例如 12.50。',
-    'too-many-decimals': '金额最多两位小数。',
-    'not-positive': '金额必须大于 0。',
-    'too-large': '金额过大，单笔不能超过 9,999,999,999.99 元。'
+  var AMOUNT_ERROR_KEYS = {
+    'empty': 'error.amount.empty',
+    'invalid': 'error.amount.invalid',
+    'too-many-decimals': 'error.amount.too-many-decimals',
+    'not-positive': 'error.amount.not-positive',
+    'too-large': 'error.amount.too-large'
   };
 
-  var CATEGORY_ERRORS = {
-    'empty': '分类名称不能为空。',
-    'invalid': '分类名称不能包含换行或控制字符。',
-    'too-long': '分类名称不能超过 ' + Core.MAX_CATEGORY_NAME_LENGTH + ' 个字符。',
-    'too-many': '分类数量已达上限（最多 ' + Core.MAX_CATEGORY_COUNT + ' 个）。',
-    'duplicate': '已存在同名分类。',
-    'missing': '分类不存在，可能已被删除。',
-    'in-use': '该分类还有记录，无法删除。',
-    'last': '至少要保留一个分类。'
+  var CATEGORY_ERROR_KEYS = {
+    'empty': 'error.category.empty',
+    'invalid': 'error.category.invalid',
+    'too-long': 'error.category.too-long',
+    'too-many': 'error.category.too-many',
+    'duplicate': 'error.category.duplicate',
+    'missing': 'error.category.missing',
+    'in-use': 'error.category.in-use',
+    'last': 'error.category.last'
   };
 
-  var BOOKKEEPER_ERRORS = {
-    'empty': '记账人名称不能为空。',
-    'invalid': '记账人名称不能包含换行或控制字符。',
-    'too-long': '记账人名称不能超过 ' + Core.MAX_BOOKKEEPER_NAME_LENGTH + ' 个字符。',
-    'too-many': '记账人数量已达上限（最多 ' + Core.MAX_BOOKKEEPER_COUNT + ' 个）。',
-    'duplicate': '已存在同名记账人。',
-    'reserved': '「未指定」是保留名称，请换一个名称。',
-    'missing': '记账人不存在，可能已被删除。',
-    'in-use': '该记账人还有记录，无法删除。',
-    'last': '至少要保留一个记账人。'
+  var BOOKKEEPER_ERROR_KEYS = {
+    'empty': 'error.bookkeeper.empty',
+    'invalid': 'error.bookkeeper.invalid',
+    'too-long': 'error.bookkeeper.too-long',
+    'too-many': 'error.bookkeeper.too-many',
+    'duplicate': 'error.bookkeeper.duplicate',
+    'reserved': 'error.bookkeeper.reserved',
+    'missing': 'error.bookkeeper.missing',
+    'in-use': 'error.bookkeeper.in-use',
+    'last': 'error.bookkeeper.last'
   };
 
-  var UNASSIGNED_LABEL = Core.UNASSIGNED_BOOKKEEPER_LABEL;
-
-  var PLACE_ERRORS = {
-    'empty': '地点不能只有空格，请填写内容或留空。',
-    'too-long': '地点不能超过 ' + Core.MAX_PLACE_LENGTH + ' 个字符。',
-    'reserved': '「' + Core.UNRECORDED_PLACE_LABEL + '」是保留名称，请换一个地点。',
-    'invalid': '请输入有效的地点。'
+  var PLACE_ERROR_KEYS = {
+    'empty': 'error.place.empty',
+    'too-long': 'error.place.too-long',
+    'reserved': 'error.place.reserved',
+    'invalid': 'error.place.invalid'
   };
 
   var UNDO_WINDOW_MS = 8000;
@@ -102,10 +100,13 @@
     tabCategories: document.getElementById('tab-categories'),
     tabBookkeepers: document.getElementById('tab-bookkeepers'),
     tabSkins: document.getElementById('tab-skins'),
+    tabLang: document.getElementById('tab-lang'),
     categoryPanel: document.getElementById('category-panel'),
     bookkeeperPanel: document.getElementById('bookkeeper-panel'),
     skinPanel: document.getElementById('skin-panel'),
+    langPanel: document.getElementById('lang-panel'),
     skinList: document.getElementById('skin-list'),
+    langList: document.getElementById('lang-list'),
     categoryAddForm: document.getElementById('category-add-form'),
     newCategory: document.getElementById('new-category'),
     categoryError: document.getElementById('category-error'),
@@ -125,6 +126,7 @@
     defaultBookkeeper: Core.DEFAULT_BOOKKEEPER,
     avatars: {},
     skin: Core.DEFAULT_SKIN,
+    lang: Core.DEFAULT_LANG,
     filter: '',
     filterBookkeeper: '',
     filterMood: '',
@@ -146,6 +148,26 @@
       node.textContent = text;
     }
     return node;
+  }
+
+  function msg(key, params) {
+    return Core.t(state.lang, key, params);
+  }
+
+  function categoryErrorText(code) {
+    return msg(CATEGORY_ERROR_KEYS[code] || 'error.category.generic', {
+      max: code === 'too-many' ? Core.MAX_CATEGORY_COUNT : Core.MAX_CATEGORY_NAME_LENGTH
+    });
+  }
+
+  function bookkeeperErrorText(code) {
+    return msg(BOOKKEEPER_ERROR_KEYS[code] || 'error.bookkeeper.generic', {
+      max: code === 'too-many' ? Core.MAX_BOOKKEEPER_COUNT : Core.MAX_BOOKKEEPER_NAME_LENGTH
+    });
+  }
+
+  function placeErrorText(code) {
+    return msg(PLACE_ERROR_KEYS[code] || 'error.place.invalid', { max: Core.MAX_PLACE_LENGTH });
   }
 
   function categorySlug(category) {
@@ -179,7 +201,7 @@
     }
     var ok = Core.saveEntries(state.storage, state.entries);
     if (!ok) {
-      showBanner('无法写入本地存储（可能空间已满或被浏览器限制），新记录可能在刷新后丢失。', 'error');
+      showBanner(msg('banner.entriesSaveFailed'), 'error');
     }
     return ok;
   }
@@ -190,7 +212,7 @@
     }
     var ok = Core.saveCategories(state.storage, state.categories, state.defaultCategory);
     if (!ok) {
-      showBanner('无法保存分类设置（可能空间已满或被浏览器限制），分类改动可能在刷新后丢失。', 'error');
+      showBanner(msg('banner.categoriesSaveFailed'), 'error');
     }
     return ok;
   }
@@ -201,7 +223,7 @@
     }
     var ok = Core.saveBookkeepers(state.storage, state.bookkeepers, state.defaultBookkeeper, state.avatars);
     if (!ok) {
-      showBanner('无法保存记账人设置（可能空间已满或被浏览器限制），记账人改动可能在刷新后丢失。', 'error');
+      showBanner(msg('banner.bookkeepersSaveFailed'), 'error');
     }
     return ok;
   }
@@ -212,7 +234,18 @@
     }
     var ok = Core.saveSkin(state.storage, state.skin);
     if (!ok) {
-      showBanner('无法保存皮肤设置（可能空间已满或被浏览器限制），皮肤改动可能在刷新后丢失。', 'error');
+      showBanner(msg('banner.skinSaveFailed'), 'error');
+    }
+    return ok;
+  }
+
+  function persistLang() {
+    if (!state.storage) {
+      return false;
+    }
+    var ok = Core.saveLang(state.storage, state.lang);
+    if (!ok) {
+      showBanner(msg('banner.langSaveFailed'), 'error');
     }
     return ok;
   }
@@ -259,10 +292,10 @@
       });
       button.appendChild(swatch);
 
-      var name = el('span', 'skin-option-name', skin.label);
-      name.appendChild(el('span', 'skin-option-state', '使用中'));
+      var name = el('span', 'skin-option-name', msg('skin.' + skin.value + '.label'));
+      name.appendChild(el('span', 'skin-option-state', msg('common.inUse')));
       button.appendChild(name);
-      button.appendChild(el('span', 'skin-option-desc', skin.description));
+      button.appendChild(el('span', 'skin-option-desc', msg('skin.' + skin.value + '.description')));
 
       button.addEventListener('click', function () {
         selectSkin(skin.value);
@@ -278,7 +311,89 @@
     }
     applySkin(normalized);
     persistSkin();
-    showToast('已切换皮肤为「' + Core.skinInfo(normalized).label + '」', null);
+    showToast(msg('toast.skinChanged', { name: msg('skin.' + normalized + '.label') }), null);
+  }
+
+  function renderLangList() {
+    elements.langList.textContent = '';
+    Core.LANGS.forEach(function (lang) {
+      var button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'skin-option lang-option';
+      button.dataset.langChoice = lang.value;
+      var active = lang.value === state.lang;
+      button.classList.toggle('is-active', active);
+      button.setAttribute('aria-pressed', active ? 'true' : 'false');
+
+      button.appendChild(el('span', 'lang-code', lang.value.toUpperCase()));
+
+      var name = el('span', 'skin-option-name', lang.label);
+      name.appendChild(el('span', 'skin-option-state', msg('common.inUse')));
+      button.appendChild(name);
+      button.appendChild(el('span', 'skin-option-desc', msg('lang.' + lang.value + '.description')));
+
+      button.addEventListener('click', function () {
+        selectLang(lang.value);
+      });
+      elements.langList.appendChild(button);
+    });
+  }
+
+  function selectLang(value) {
+    var normalized = Core.normalizeLang(value);
+    if (normalized === '' || normalized === state.lang) {
+      return;
+    }
+    applyLang(normalized);
+    renderAll();
+    persistLang();
+    showToast(msg('toast.langChanged', { name: Core.langInfo(normalized).label }), null);
+  }
+
+  function applyLang(raw) {
+    var info = Core.langInfo(raw);
+    state.lang = info.value;
+    document.documentElement.lang = info.bcp47;
+    applyI18n(info.value);
+    return state.lang;
+  }
+
+  function renderAll() {
+    renderCategoryList();
+    renderBookkeeperList();
+    renderSkinList();
+    renderLangList();
+    renderCategorySelect();
+    renderFilterOptions();
+    renderBookkeeperSelect();
+    renderBookkeeperFilterOptions();
+    renderMoodSelect();
+    renderMoodFilterOptions();
+    renderWeatherSelect();
+    renderWeatherFilterOptions();
+    renderPlaceFilterOptions();
+    render();
+    if (!elements.settingsBackdrop.hidden) {
+      switchSettingsTab(state.settingsTab, { moveFocus: false });
+    }
+  }
+
+  function applyI18n(lang) {
+    var texts = document.querySelectorAll('[data-i18n]');
+    for (var i = 0; i < texts.length; i++) {
+      texts[i].textContent = Core.t(lang, texts[i].getAttribute('data-i18n'));
+    }
+    var placeholders = document.querySelectorAll('[data-i18n-placeholder]');
+    for (var j = 0; j < placeholders.length; j++) {
+      placeholders[j].setAttribute(
+        'placeholder',
+        Core.t(lang, placeholders[j].getAttribute('data-i18n-placeholder'))
+      );
+    }
+    var labels = document.querySelectorAll('[data-i18n-aria-label]');
+    for (var k = 0; k < labels.length; k++) {
+      labels[k].setAttribute('aria-label', Core.t(lang, labels[k].getAttribute('data-i18n-aria-label')));
+    }
   }
 
   function categoryButton(action, text, className) {
@@ -344,24 +459,24 @@
         input.type = 'text';
         input.className = 'rename-input';
         input.value = name;
-        input.setAttribute('aria-label', '分类「' + name + '」的新名称');
+        input.setAttribute('aria-label', msg('category.renameLabel', { name: name }));
         main.appendChild(input);
       } else {
         main.appendChild(el('span', 'category-name', name));
       }
 
       if (name === state.defaultCategory) {
-        main.appendChild(el('span', 'category-badge', '默认'));
+        main.appendChild(el('span', 'category-badge', msg('category.default')));
       }
-      main.appendChild(el('span', 'category-usage', (counts[name] || 0) + ' 笔记录'));
+      main.appendChild(el('span', 'category-usage', msg('category.usage', { count: counts[name] || 0 })));
 
       var actions = el('div', 'category-row-actions');
       if (state.editingCategory === name) {
-        actions.appendChild(categoryButton('save', '保存', 'category-save'));
-        actions.appendChild(categoryButton('cancel', '取消', 'category-cancel'));
+        actions.appendChild(categoryButton('save', msg('action.save'), 'category-save'));
+        actions.appendChild(categoryButton('cancel', msg('action.cancel'), 'category-cancel'));
       } else {
-        actions.appendChild(categoryButton('rename', '改名', 'category-rename'));
-        actions.appendChild(categoryButton('delete', '删除', 'category-delete'));
+        actions.appendChild(categoryButton('rename', msg('action.rename'), 'category-rename'));
+        actions.appendChild(categoryButton('delete', msg('action.delete'), 'category-delete'));
       }
 
       var error = el('p', 'field-error category-row-error');
@@ -382,6 +497,7 @@
     renderCategoryList();
     renderBookkeeperList();
     renderSkinList();
+    renderLangList();
     elements.settingsBackdrop.hidden = false;
     switchSettingsTab('categories');
   }
@@ -401,7 +517,7 @@
 
     var result = Core.addCategory(state.categories, elements.newCategory.value);
     if (!result.ok) {
-      setCategoryAddError(CATEGORY_ERRORS[result.error] || '分类名称无效。');
+      setCategoryAddError(categoryErrorText(result.error));
       elements.newCategory.focus();
       return;
     }
@@ -414,7 +530,7 @@
     renderFilterOptions();
     renderCategoryList();
     elements.newCategory.focus();
-    showToast('已添加分类「' + result.name + '」', null);
+    showToast(msg('toast.categoryAdded', { name: result.name }), null);
   }
 
   function startRename(name) {
@@ -442,7 +558,7 @@
 
     var result = Core.renameCategory(state.categories, name, input.value);
     if (!result.ok) {
-      showCategoryRowError(name, CATEGORY_ERRORS[result.error] || '分类名称无效。');
+      showCategoryRowError(name, categoryErrorText(result.error));
       input.focus();
       return;
     }
@@ -473,7 +589,7 @@
     renderFilterOptions(filterSelection);
     renderCategoryList();
     render();
-    showToast('已将「' + previous + '」改名为「' + nextName + '」', null);
+    showToast(msg('toast.renamed', { from: previous, to: nextName }), null);
   }
 
   function deleteCategory(name) {
@@ -481,8 +597,8 @@
     if (!result.ok) {
       var message =
         result.error === 'in-use'
-          ? '「' + name + '」还有 ' + result.usage + ' 笔记录，无法删除。'
-          : CATEGORY_ERRORS[result.error] || '无法删除该分类。';
+          ? msg('error.category.in-use-count', { name: name, count: result.usage })
+          : categoryErrorText(result.error);
       showCategoryRowError(name, message);
       return;
     }
@@ -505,7 +621,7 @@
     renderFilterOptions(filterSelection);
     renderCategoryList();
     render();
-    showToast('已删除分类「' + name + '」', null);
+    showToast(msg('toast.categoryDeleted', { name: name }), null);
   }
 
   function bookkeeperUsageCounts() {
@@ -564,11 +680,11 @@
     var selected = Core.avatarFor(name, state.avatars);
     var select = document.createElement('select');
     select.className = 'avatar-select';
-    select.setAttribute('aria-label', '记账人「' + name + '」的头像');
+    select.setAttribute('aria-label', msg('bookkeeper.avatarLabel', { name: name }));
     Core.AVATARS.forEach(function (avatar) {
       var option = document.createElement('option');
       option.value = avatar.value;
-      option.textContent = avatar.emoji + ' ' + avatar.label;
+      option.textContent = avatar.emoji + ' ' + msg('avatar.' + avatar.value);
       select.appendChild(option);
     });
     select.value = selected;
@@ -600,25 +716,25 @@
         input.type = 'text';
         input.className = 'rename-input';
         input.value = name;
-        input.setAttribute('aria-label', '记账人「' + name + '」的新名称');
+        input.setAttribute('aria-label', msg('bookkeeper.renameLabel', { name: name }));
         main.appendChild(input);
       } else {
         main.appendChild(el('span', 'category-name', name));
       }
 
       if (name === state.defaultBookkeeper) {
-        main.appendChild(el('span', 'category-badge', '默认'));
+        main.appendChild(el('span', 'category-badge', msg('category.default')));
       }
-      main.appendChild(el('span', 'category-usage', (counts[name] || 0) + ' 笔记录'));
+      main.appendChild(el('span', 'category-usage', msg('category.usage', { count: counts[name] || 0 })));
       main.appendChild(renderBookkeeperAvatarSelect(name));
 
       var actions = el('div', 'category-row-actions');
       if (state.editingBookkeeper === name) {
-        actions.appendChild(categoryButton('save', '保存', 'category-save'));
-        actions.appendChild(categoryButton('cancel', '取消', 'category-cancel'));
+        actions.appendChild(categoryButton('save', msg('action.save'), 'category-save'));
+        actions.appendChild(categoryButton('cancel', msg('action.cancel'), 'category-cancel'));
       } else {
-        actions.appendChild(categoryButton('rename', '改名', 'category-rename'));
-        actions.appendChild(categoryButton('delete', '删除', 'category-delete'));
+        actions.appendChild(categoryButton('rename', msg('action.rename'), 'category-rename'));
+        actions.appendChild(categoryButton('delete', msg('action.delete'), 'category-delete'));
       }
 
       var error = el('p', 'field-error category-row-error');
@@ -631,36 +747,47 @@
     });
   }
 
-  function switchSettingsTab(tab) {
-    state.settingsTab = tab === 'bookkeepers' || tab === 'skins' ? tab : 'categories';
+  function switchSettingsTab(tab, options) {
+    state.settingsTab =
+      tab === 'bookkeepers' || tab === 'skins' || tab === 'lang' ? tab : 'categories';
     var showCategories = state.settingsTab === 'categories';
     var showBookkeepers = state.settingsTab === 'bookkeepers';
     var showSkins = state.settingsTab === 'skins';
+    var showLang = state.settingsTab === 'lang';
 
     elements.tabCategories.classList.toggle('is-active', showCategories);
     elements.tabBookkeepers.classList.toggle('is-active', showBookkeepers);
     elements.tabSkins.classList.toggle('is-active', showSkins);
+    elements.tabLang.classList.toggle('is-active', showLang);
     elements.tabCategories.setAttribute('aria-selected', showCategories ? 'true' : 'false');
     elements.tabBookkeepers.setAttribute('aria-selected', showBookkeepers ? 'true' : 'false');
     elements.tabSkins.setAttribute('aria-selected', showSkins ? 'true' : 'false');
+    elements.tabLang.setAttribute('aria-selected', showLang ? 'true' : 'false');
     elements.categoryPanel.hidden = !showCategories;
     elements.bookkeeperPanel.hidden = !showBookkeepers;
     elements.skinPanel.hidden = !showSkins;
+    elements.langPanel.hidden = !showLang;
 
     if (showBookkeepers) {
-      elements.settingsTitle.textContent = '记账人管理';
-      elements.settingsHint.textContent =
-        '名称 1–12 个字符，最多 50 个记账人，不能重名；有记录使用的记账人不能删除，至少保留 1 个。';
-      elements.newBookkeeper.focus();
+      elements.settingsTitle.textContent = msg('settings.bookkeepersTitle');
+      elements.settingsHint.textContent = msg('settings.bookkeepersHint');
+      if (!options || options.moveFocus !== false) {
+        elements.newBookkeeper.focus();
+      }
     } else if (showSkins) {
-      elements.settingsTitle.textContent = '皮肤设置';
-      elements.settingsHint.textContent = '选择一套界面皮肤，点击立即生效；偏好保存在本机浏览器。';
+      elements.settingsTitle.textContent = msg('settings.skinsTitle');
+      elements.settingsHint.textContent = msg('settings.skinsHint');
       renderSkinList();
+    } else if (showLang) {
+      elements.settingsTitle.textContent = msg('settings.langTitle');
+      elements.settingsHint.textContent = msg('settings.langHint');
+      renderLangList();
     } else {
-      elements.settingsTitle.textContent = '分类管理';
-      elements.settingsHint.textContent =
-        '名称 1–12 个字符，最多 50 个分类，不能重名；有记录使用的分类不能删除。';
-      elements.newCategory.focus();
+      elements.settingsTitle.textContent = msg('settings.categoriesTitle');
+      elements.settingsHint.textContent = msg('settings.categoriesHint');
+      if (!options || options.moveFocus !== false) {
+        elements.newCategory.focus();
+      }
     }
   }
 
@@ -669,7 +796,7 @@
 
     var result = Core.addBookkeeper(state.bookkeepers, elements.newBookkeeper.value);
     if (!result.ok) {
-      setBookkeeperAddError(BOOKKEEPER_ERRORS[result.error] || '记账人名称无效。');
+      setBookkeeperAddError(bookkeeperErrorText(result.error));
       elements.newBookkeeper.focus();
       return;
     }
@@ -682,7 +809,7 @@
     renderBookkeeperFilterOptions();
     renderBookkeeperList();
     elements.newBookkeeper.focus();
-    showToast('已添加记账人「' + result.name + '」', null);
+    showToast(msg('toast.bookkeeperAdded', { name: result.name }), null);
   }
 
   function startBookkeeperRename(name) {
@@ -710,7 +837,7 @@
 
     var result = Core.renameBookkeeper(state.bookkeepers, name, input.value);
     if (!result.ok) {
-      showBookkeeperRowError(name, BOOKKEEPER_ERRORS[result.error] || '记账人名称无效。');
+      showBookkeeperRowError(name, bookkeeperErrorText(result.error));
       input.focus();
       return;
     }
@@ -743,7 +870,7 @@
     renderBookkeeperFilterOptions(filterSelection);
     renderBookkeeperList();
     render();
-    showToast('已将「' + previous + '」改名为「' + nextName + '」', null);
+    showToast(msg('toast.renamed', { from: previous, to: nextName }), null);
   }
 
   function deleteBookkeeper(name) {
@@ -751,10 +878,8 @@
     if (!result.ok) {
       var message =
         result.error === 'in-use'
-          ? '「' + name + '」还有 ' + result.usage + ' 笔记录，无法删除。'
-          : result.error === 'last'
-            ? '至少要保留一个记账人。'
-            : BOOKKEEPER_ERRORS[result.error] || '无法删除该记账人。';
+          ? msg('error.bookkeeper.in-use-count', { name: name, count: result.usage })
+          : bookkeeperErrorText(result.error);
       showBookkeeperRowError(name, message);
       return;
     }
@@ -778,7 +903,7 @@
     renderBookkeeperFilterOptions(filterSelection);
     renderBookkeeperList();
     render();
-    showToast('已删除记账人「' + name + '」', null);
+    showToast(msg('toast.bookkeeperDeleted', { name: name }), null);
   }
 
   function setFieldError(input, errorNode, message) {
@@ -805,7 +930,7 @@
   function renderTotal() {
     var total = Core.totalCents(state.entries);
     elements.total.textContent = Core.formatCents(total);
-    elements.totalCount.textContent = state.entries.length + ' 笔';
+    elements.totalCount.textContent = msg('total.count', { count: state.entries.length });
   }
 
   /**
@@ -840,7 +965,7 @@
     var fragment = document.createDocumentFragment();
     var all = document.createElement('option');
     all.value = '';
-    all.textContent = '全部类别';
+    all.textContent = msg('filter.allCategories');
     fragment.appendChild(all);
     state.categories.forEach(function (name) {
       var option = document.createElement('option');
@@ -896,12 +1021,12 @@
     var fragment = document.createDocumentFragment();
     var all = document.createElement('option');
     all.value = '';
-    all.textContent = '全部记账人';
+    all.textContent = msg('filter.allBookkeepers');
     fragment.appendChild(all);
     if (hasUnassigned) {
       var unassigned = document.createElement('option');
       unassigned.value = Core.BOOKKEEPER_FILTER_UNASSIGNED;
-      unassigned.textContent = UNASSIGNED_LABEL;
+      unassigned.textContent = msg('bookkeeper.unassigned');
       fragment.appendChild(unassigned);
     }
     state.bookkeepers.forEach(function (name) {
@@ -926,12 +1051,12 @@
     var fragment = document.createDocumentFragment();
     var none = document.createElement('option');
     none.value = '';
-    none.textContent = Core.UNRECORDED_MOOD_LABEL;
+    none.textContent = msg('common.unrecorded');
     fragment.appendChild(none);
     Core.MOODS.forEach(function (mood) {
       var option = document.createElement('option');
       option.value = mood.value;
-      option.textContent = mood.emoji + ' ' + mood.label;
+      option.textContent = Core.moodLabel(mood.value, state.lang);
       fragment.appendChild(option);
     });
     elements.mood.textContent = '';
@@ -956,16 +1081,16 @@
     var fragment = document.createDocumentFragment();
     var all = document.createElement('option');
     all.value = '';
-    all.textContent = '全部心情';
+    all.textContent = msg('filter.allMoods');
     fragment.appendChild(all);
     var unrecorded = document.createElement('option');
     unrecorded.value = Core.MOOD_FILTER_UNRECORDED;
-    unrecorded.textContent = Core.UNRECORDED_MOOD_LABEL;
+    unrecorded.textContent = msg('common.unrecorded');
     fragment.appendChild(unrecorded);
     Core.MOODS.forEach(function (mood) {
       var option = document.createElement('option');
       option.value = mood.value;
-      option.textContent = mood.emoji + ' ' + mood.label;
+      option.textContent = Core.moodLabel(mood.value, state.lang);
       fragment.appendChild(option);
     });
     elements.filterMood.textContent = '';
@@ -984,12 +1109,12 @@
     var fragment = document.createDocumentFragment();
     var none = document.createElement('option');
     none.value = '';
-    none.textContent = Core.UNRECORDED_WEATHER_LABEL;
+    none.textContent = msg('common.unrecorded');
     fragment.appendChild(none);
     Core.WEATHERS.forEach(function (weather) {
       var option = document.createElement('option');
       option.value = weather.value;
-      option.textContent = weather.emoji + ' ' + weather.label;
+      option.textContent = Core.weatherLabel(weather.value, state.lang);
       fragment.appendChild(option);
     });
     elements.weather.textContent = '';
@@ -1014,16 +1139,16 @@
     var fragment = document.createDocumentFragment();
     var all = document.createElement('option');
     all.value = '';
-    all.textContent = '全部天气';
+    all.textContent = msg('filter.allWeathers');
     fragment.appendChild(all);
     var unrecorded = document.createElement('option');
     unrecorded.value = Core.WEATHER_FILTER_UNRECORDED;
-    unrecorded.textContent = Core.UNRECORDED_WEATHER_LABEL;
+    unrecorded.textContent = msg('common.unrecorded');
     fragment.appendChild(unrecorded);
     Core.WEATHERS.forEach(function (weather) {
       var option = document.createElement('option');
       option.value = weather.value;
-      option.textContent = weather.emoji + ' ' + weather.label;
+      option.textContent = Core.weatherLabel(weather.value, state.lang);
       fragment.appendChild(option);
     });
     elements.filterWeather.textContent = '';
@@ -1050,11 +1175,11 @@
     var fragment = document.createDocumentFragment();
     var all = document.createElement('option');
     all.value = '';
-    all.textContent = '全部地点';
+    all.textContent = msg('filter.allPlaces');
     fragment.appendChild(all);
     var unrecorded = document.createElement('option');
     unrecorded.value = Core.PLACE_FILTER_UNRECORDED;
-    unrecorded.textContent = Core.UNRECORDED_PLACE_LABEL;
+    unrecorded.textContent = msg('common.unrecorded');
     fragment.appendChild(unrecorded);
     places.forEach(function (place) {
       var option = document.createElement('option');
@@ -1102,21 +1227,31 @@
       var avatar = el('span', 'avatar-badge entry-avatar', avatarEmoji(avatarValue));
       avatar.setAttribute('aria-hidden', 'true');
       meta.appendChild(avatar);
-      meta.appendChild(el('span', 'entry-bookkeeper', entry.bookkeeper ? '记账人 ' + entry.bookkeeper : UNASSIGNED_LABEL));
-      meta.appendChild(el('span', 'entry-mood', Core.moodLabel(entry.mood)));
-      meta.appendChild(el('span', 'entry-weather', Core.weatherLabel(entry.weather)));
-      meta.appendChild(el('span', 'entry-place', Core.placeLabel(entry.place)));
-      meta.appendChild(el('span', 'entry-note', entry.note || '无备注'));
+      meta.appendChild(
+        el(
+          'span',
+          'entry-bookkeeper',
+          entry.bookkeeper ? msg('bookkeeper.prefix', { name: entry.bookkeeper }) : msg('bookkeeper.unassigned')
+        )
+      );
+      meta.appendChild(el('span', 'entry-mood', Core.moodLabel(entry.mood, state.lang)));
+      meta.appendChild(el('span', 'entry-weather', Core.weatherLabel(entry.weather, state.lang)));
+      meta.appendChild(el('span', 'entry-place', Core.placeLabel(entry.place, state.lang)));
+      meta.appendChild(el('span', 'entry-note', entry.note || msg('entry.noNote')));
 
       body.appendChild(line);
       body.appendChild(meta);
 
-      var remove = el('button', 'entry-delete', '删除');
+      var remove = el('button', 'entry-delete', msg('action.delete'));
       remove.type = 'button';
       remove.dataset.action = 'delete';
       remove.setAttribute(
         'aria-label',
-        '删除 ' + entry.category + ' ' + entry.date + ' ¥' + Core.formatCents(entry.amount) + ' 这条记录'
+        msg('entry.deleteLabel', {
+          category: entry.category,
+          date: entry.date,
+          amount: '¥' + Core.formatCents(entry.amount)
+        })
       );
       remove.addEventListener('click', function () {
         deleteEntry(entry.id);
@@ -1138,35 +1273,39 @@
     ].filter(Boolean);
     var filterActive = activeFilters.length > 0;
     if (activeFilters.length > 1) {
-      elements.listEmpty.textContent = '当前筛选下还没有记录。';
+      elements.listEmpty.textContent = msg('list.emptyMultiFilter');
     } else if (state.filter) {
-      elements.listEmpty.textContent = '「' + state.filter + '」下还没有记录。';
+      elements.listEmpty.textContent = msg('list.emptyFiltered', { name: state.filter });
     } else if (state.filterBookkeeper) {
       var bookkeeperFilterLabel =
         state.filterBookkeeper === Core.BOOKKEEPER_FILTER_UNASSIGNED
-          ? UNASSIGNED_LABEL
+          ? msg('bookkeeper.unassigned')
           : state.filterBookkeeper;
-      elements.listEmpty.textContent = '「' + bookkeeperFilterLabel + '」下还没有记录。';
+      elements.listEmpty.textContent = msg('list.emptyFiltered', { name: bookkeeperFilterLabel });
     } else if (state.filterMood) {
-      elements.listEmpty.textContent = '「' + Core.moodLabel(state.filterMood) + '」下还没有记录。';
+      elements.listEmpty.textContent = msg('list.emptyFiltered', {
+        name: Core.moodLabel(state.filterMood, state.lang)
+      });
     } else if (state.filterWeather) {
-      elements.listEmpty.textContent = '「' + Core.weatherLabel(state.filterWeather) + '」下还没有记录。';
+      elements.listEmpty.textContent = msg('list.emptyFiltered', {
+        name: Core.weatherLabel(state.filterWeather, state.lang)
+      });
     } else if (state.filterPlace) {
       var placeFilterLabel =
         state.filterPlace === Core.PLACE_FILTER_UNRECORDED
-          ? Core.UNRECORDED_PLACE_LABEL
+          ? msg('common.unrecorded')
           : state.filterPlace;
-      elements.listEmpty.textContent = '「' + placeFilterLabel + '」下还没有记录。';
+      elements.listEmpty.textContent = msg('list.emptyFiltered', { name: placeFilterLabel });
     } else {
-      elements.listEmpty.textContent = '还没有记录，先记一笔吧。';
+      elements.listEmpty.textContent = msg('list.empty');
     }
     elements.listEmpty.hidden = visible.length > 0;
     elements.listCount.textContent =
       state.entries.length === 0
         ? ''
         : filterActive
-          ? visible.length + ' / ' + state.entries.length + ' 笔记录'
-          : state.entries.length + ' 笔记录';
+          ? msg('list.countFiltered', { shown: visible.length, total: state.entries.length })
+          : msg('list.count', { count: state.entries.length });
   }
 
   function renderStats() {
@@ -1192,7 +1331,7 @@
       bar.appendChild(fill);
 
       var meta = el('div', 'stat-meta');
-      meta.appendChild(el('span', '', row.count + ' 笔'));
+      meta.appendChild(el('span', '', msg('total.count', { count: row.count })));
       meta.appendChild(el('span', '', (row.share * 100).toFixed(1).replace(/\.0$/, '') + '%'));
 
       item.appendChild(head);
@@ -1242,7 +1381,10 @@
     persist();
     render();
     showToast(
-      '已删除 ' + result.removed.category + ' ¥' + Core.formatCents(result.removed.amount),
+      msg('entry.deleted', {
+        category: result.removed.category,
+        amount: '¥' + Core.formatCents(result.removed.amount)
+      }),
       { entry: result.removed, index: result.index }
     );
   }
@@ -1265,7 +1407,7 @@
     state.entries = Core.insertEntryAt(state.entries, restored, undo.index);
     persist();
     render();
-    showToast('已恢复删除的记录', null);
+    showToast(msg('entry.restored'), null);
   }
 
   function handleSubmit(event) {
@@ -1294,34 +1436,40 @@
 
     if (!validation.ok) {
       if (validation.errors.amount) {
-        setFieldError(elements.amount, elements.amountError, AMOUNT_ERRORS[validation.errors.amount] || '金额无效。');
+        setFieldError(
+          elements.amount,
+          elements.amountError,
+          msg(AMOUNT_ERROR_KEYS[validation.errors.amount] || 'error.amount.generic')
+        );
       }
       if (validation.errors.category) {
-        setFieldError(elements.category, elements.categoryFieldError, '请选择有效的分类。');
+        setFieldError(elements.category, elements.categoryFieldError, msg('error.category.choose'));
       }
       if (validation.errors.bookkeeper) {
-        setFieldError(elements.bookkeeper, elements.bookkeeperFieldError, '请选择有效的记账人。');
+        setFieldError(elements.bookkeeper, elements.bookkeeperFieldError, msg('error.bookkeeper.choose'));
       }
       if (validation.errors.place) {
-        var placeErrorMessage = PLACE_ERRORS[validation.errors.place] || '请输入有效的地点。';
+        var placeErrorMessage =
+          validation.errors.place === 'reserved'
+            ? msg('error.place.reserved', { label: Core.UNRECORDED_PLACE_LABEL })
+            : placeErrorText(validation.errors.place);
         // 内部筛选值与展示标签都是保留名，分别给出更准确的提示。
         if (
           validation.errors.place === 'reserved' &&
           Core.placeKey(elements.place.value) === Core.placeKey(Core.PLACE_FILTER_UNRECORDED)
         ) {
-          placeErrorMessage =
-            '「' + Core.PLACE_FILTER_UNRECORDED + '」是系统保留值，请换一个地点。';
+          placeErrorMessage = msg('error.place.reservedInternal', { value: Core.PLACE_FILTER_UNRECORDED });
         }
         setFieldError(elements.place, elements.placeError, placeErrorMessage);
       }
       if (validation.errors.date) {
-        setFieldError(elements.date, elements.dateError, '请选择有效日期。');
+        setFieldError(elements.date, elements.dateError, msg('error.date.invalid'));
       }
       if (validation.errors.note) {
         setFieldError(
           elements.note,
           elements.noteError,
-          '备注不能超过 ' + Core.MAX_NOTE_LENGTH + ' 个字符。'
+          msg('error.note.too-long', { max: Core.MAX_NOTE_LENGTH })
         );
       }
       var firstInvalid = elements.form.querySelector('[aria-invalid="true"]');
@@ -1362,45 +1510,53 @@
     elements.place.value = '';
     clearFieldErrors();
     elements.amount.focus();
-    showToast('已记一笔 ' + entry.category + ' ¥' + Core.formatCents(entry.amount), null);
+    showToast(
+      msg('entry.added', { category: entry.category, amount: '¥' + Core.formatCents(entry.amount) }),
+      null
+    );
   }
 
-  function refreshStorageWarning(loaded, loadedCategories, loadedBookkeepers, loadedSkin) {
+  function refreshStorageWarning(loaded, loadedCategories, loadedBookkeepers, loadedSkin, loadedLang) {
     if (
       !state.storage ||
       loaded.issue === 'unavailable' ||
       loadedCategories.issue === 'unavailable' ||
       loadedBookkeepers.issue === 'unavailable' ||
-      loadedSkin.issue === 'unavailable'
+      loadedSkin.issue === 'unavailable' ||
+      loadedLang.issue === 'unavailable'
     ) {
-      showBanner('当前浏览器无法使用本地存储，记录只在本次页面有效，刷新后会丢失。', 'error');
+      showBanner(msg('banner.storageUnavailable'), 'error');
       return;
     }
     if (loaded.issue === 'corrupt') {
-      showBanner('本地数据格式异常，已忽略损坏内容，从空账本开始。', 'error');
+      showBanner(msg('banner.entriesCorrupt'), 'error');
       return;
     }
     if (loadedCategories.issue === 'corrupt' || loadedCategories.issue === 'invalid') {
-      showBanner('分类设置无法读取，已恢复为默认分类。', 'error');
+      showBanner(msg('banner.categoriesUnreadable'), 'error');
       return;
     }
     if (loadedBookkeepers.issue === 'corrupt' || loadedBookkeepers.issue === 'invalid') {
-      showBanner('记账人设置无法读取，已恢复为默认记账人。', 'error');
+      showBanner(msg('banner.bookkeepersUnreadable'), 'error');
       return;
     }
     if (loadedSkin.issue === 'corrupt' || loadedSkin.issue === 'invalid') {
-      showBanner('皮肤设置无法读取，已恢复为默认皮肤。', 'error');
+      showBanner(msg('banner.skinUnreadable'), 'error');
+      return;
+    }
+    if (loadedLang.issue === 'corrupt' || loadedLang.issue === 'invalid') {
+      showBanner(msg('banner.langUnreadable'), 'error');
       return;
     }
     if (loaded.issue === 'repaired') {
       var parts = [];
       if (loaded.repaired > 0) {
-        parts.push(loaded.repaired + ' 条记录字段缺失，已自动补齐');
+        parts.push(msg('banner.repairedFields', { count: loaded.repaired }));
       }
       if (loaded.dropped > 0) {
-        parts.push(loaded.dropped + ' 条无效记录已忽略');
+        parts.push(msg('banner.repairedDropped', { count: loaded.dropped }));
       }
-      showBanner('本地数据已自动修复：' + parts.join('；') + '。');
+      showBanner(msg('banner.repaired', { details: parts.join(msg('common.listSeparator')) }));
     }
   }
 
@@ -1514,17 +1670,11 @@
       defaultBookkeeper: state.defaultBookkeeper
     });
     state.entries = loaded.entries;
-    refreshStorageWarning(loaded, loadedCategories, loadedBookkeepers, loadedSkin);
 
-    renderCategorySelect();
-    renderFilterOptions('');
-    renderBookkeeperSelect();
-    renderBookkeeperFilterOptions('');
-    renderMoodSelect('');
-    renderMoodFilterOptions('');
-    renderWeatherSelect('');
-    renderWeatherFilterOptions('');
-    renderPlaceFilterOptions('');
+    var loadedLang = Core.loadLang(state.storage);
+    applyLang(loadedLang.lang);
+    renderAll();
+    refreshStorageWarning(loaded, loadedCategories, loadedBookkeepers, loadedSkin, loadedLang);
 
     elements.form.addEventListener('submit', handleSubmit);
     elements.amount.addEventListener('input', function () {
@@ -1557,6 +1707,9 @@
     });
     elements.tabSkins.addEventListener('click', function () {
       switchSettingsTab('skins');
+    });
+    elements.tabLang.addEventListener('click', function () {
+      switchSettingsTab('lang');
     });
     elements.categoryAddForm.addEventListener('submit', handleAddCategory);
     elements.newCategory.addEventListener('input', function () {
