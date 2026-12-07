@@ -180,6 +180,7 @@ class Context {
     this.frames = [];
     this.gifs = [];
     this.startedAt = new Date().toISOString();
+    this.viewport = null;
   }
 
   async eval(expression) {
@@ -419,6 +420,7 @@ class Context {
       startedAt: this.startedAt,
       finishedAt: new Date().toISOString(),
       error: error ? String(error.stack || error) : null,
+      viewport: this.viewport,
       checks: this.checks,
       passed: this.checks.length - failed.length,
       failed: failed.length,
@@ -450,13 +452,33 @@ async function runJourney(name) {
   let failure = null;
 
   try {
-    browser = await startBrowser(chromePath, profileDir);
+    // 布局断言依赖桌面视口：styles.css 在 860px 以下切移动布局，
+    // 用 Chrome 默认窗口（约 764×485）只会测到响应式单列，因此固定 1280×900。
+    browser = await startBrowser(chromePath, profileDir, { windowSize: '1280,900' });
     cdp = browser.cdp;
     await navigateAndWait(cdp, pageUrl);
 
     ctx = new Context(cdp, evidenceDir);
     ctx.journeyName = name;
     ctx.consoleErrors = browser.consoleErrors;
+
+    const viewport = await cdp.evaluate(`({
+      windowWidth: window.outerWidth,
+      windowHeight: window.outerHeight,
+      width: window.innerWidth,
+      height: window.innerHeight
+    })`);
+    ctx.viewport = viewport;
+    console.log(
+      'VIEWPORT ' + viewport.width + '×' + viewport.height +
+        '（窗口 ' + viewport.windowWidth + '×' + viewport.windowHeight + '）'
+    );
+    ctx.expect(
+      '窗口 1280×900 且视口宽度 > 860（桌面布局，不落入移动断点）',
+      viewport.windowWidth === 1280 && viewport.windowHeight === 900 && viewport.width > 860,
+      viewport.width + '×' + viewport.height + '（窗口 ' + viewport.windowWidth + '×' + viewport.windowHeight +
+        "）；修复：startBrowser(chromePath, profileDir, { windowSize: '1280,900' })"
+    );
 
     const journeyPath = resolveJourney(name);
     if (!existsSync(journeyPath)) {
@@ -552,7 +574,7 @@ async function runDoctor() {
   let browser = null;
   let cdp = null;
   try {
-    browser = await startBrowser(chromePath, profileDir);
+    browser = await startBrowser(chromePath, profileDir, { windowSize: '1280,900' });
     cdp = browser.cdp;
     await navigateAndWait(cdp, pageUrl);
 
@@ -562,6 +584,12 @@ async function runDoctor() {
       parse: typeof window.LedgerCore.parseAmountToCents === 'function',
       total: document.getElementById('total-amount').textContent,
       form: !!document.getElementById('entry-form'),
+      viewport: {
+        windowWidth: window.outerWidth,
+        windowHeight: window.outerHeight,
+        width: window.innerWidth,
+        height: window.innerHeight
+      },
       storage: (() => {
         try {
           localStorage.setItem('__doctor_probe__', '1');
@@ -580,6 +608,12 @@ async function runDoctor() {
     check('#entry-form 存在', state.form);
     check('合计初始为 0.00', state.total === '0.00', state.total);
     check('localStorage 可写', state.storage);
+    check(
+      '窗口 1280×900 且视口宽度 > 860（桌面布局）',
+      state.viewport.windowWidth === 1280 && state.viewport.windowHeight === 900 && state.viewport.width > 860,
+      '窗口 ' + state.viewport.windowWidth + '×' + state.viewport.windowHeight +
+        ' / 视口 ' + state.viewport.width + '×' + state.viewport.height
+    );
     check('页面无控制台错误', browser.consoleErrors.length === 0, browser.consoleErrors.join(' | '));
   } catch (error) {
     check('驱动页面', false, error.message);

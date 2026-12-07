@@ -19,6 +19,7 @@ node .claude/skills/verify-ledger/verify.mjs --journey add-entry
 ```
 
 - `verify.mjs` 自己启动无头 Chrome（`--headless=new`），用 `mkdtempSync` 创建临时 `--user-data-dir`，因此 localStorage 与用户日常浏览器完全隔离，空数据目录即可用。
+- 窗口固定 `--window-size=1280,900`（桌面布局；`styles.css` 在 860px 以下切移动单列，Chrome 默认窗口（约 764×485）只会覆盖移动布局）。journey 与 doctor 都断言窗口为 1280×900 且视口宽度大于 860（Windows 上视口实测 1264×805，差值是窗口边框尺寸），实际数值写进 `result.json` 的 `viewport` 字段。
 - 页面以 `file://` 打开，和用户双击 `ledger/index.html` 的路径一致。
 - “就绪”的判据是：`Page.loadEventFired` 之后，页面里同时存在 `window.LedgerCore`、`#entry-form`、`#total-amount`。
 - 没有常驻服务需要保活；脚本跑完会自己关闭它启动的那个 Chrome 进程并删除临时 profile。
@@ -31,7 +32,7 @@ node .claude/skills/verify-ledger/verify.mjs --journey add-entry
 node .claude/skills/verify-ledger/verify.mjs --doctor
 ```
 
-它检查 Node ≥ 18、`ledger/{index.html,core.js,app.js,styles.css}` 存在、找得到 Chrome/Edge（找不到时设置 `CHROME_PATH`）、页面可加载、`LedgerCore.parseAmountToCents` 可用、localStorage 可写、控制台无错误。输出 `DOCTOR OK` 才值得继续驱动。任何异常先修环境，不要绕过。
+它检查 Node ≥ 18、`ledger/{index.html,core.js,app.js,styles.css}` 存在、找得到 Chrome/Edge（找不到时设置 `CHROME_PATH`）、页面可加载、`LedgerCore.parseAmountToCents` 可用、localStorage 可写、窗口 1280×900 且视口宽度 > 860（桌面布局）、控制台无错误。输出 `DOCTOR OK` 才值得继续驱动。任何异常先修环境，不要绕过。
 
 ## Drive
 
