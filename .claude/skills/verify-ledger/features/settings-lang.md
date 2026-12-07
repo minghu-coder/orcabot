@@ -20,14 +20,14 @@ await ctx.tab('lang');
 await ctx.selectLang('en'); // zh / en
 const view = await ctx.snapshot();
 // view.lang: documentElement.lang（zh-CN / en）
-// view.langCards: [{value, code, label, active}]（对话框打开时才渲染）
+// view.langCards: [{value, code, label, active}]（初始化即渲染，与设置是否打开无关）
 // view.storedLang: 语言存储键原始文本
 // 页面文案读具体节点：ctx.eval("document.querySelector('h1').textContent")
 ```
 
 ## Gotchas
 
-- 语言卡片只在设置对话框打开、且切到「语言」页签后渲染，`langCards` 平时为空数组。
+- 语言卡片在页面初始化时就渲染（`renderAll()` → `renderLangList()`），设置关闭时 `snapshot().langCards` 依然能读到两张卡片，不是空数组。
 - 未知语言值不会写回修复：坏配置加载后存储里仍是原文本，只是页面按中文渲染并提示。
 - 用户数据（分类名、记账人、备注、地点）不翻译；「未记录」「未指定」等界面文案会跟着语言变化。
 - 语言页与皮肤页共用 `.skin-grid` / `.skin-option` 布局类，语言卡片额外带 `.lang-code`（`ZH` / `EN`）。

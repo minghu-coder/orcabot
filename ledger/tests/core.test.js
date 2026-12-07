@@ -2516,7 +2516,6 @@ test('首屏内联脚本与 core.js 使用同一个皮肤与语言存储键', ()
   );
 });
 
-
 test('MESSAGES 中英文案对称：键集合完全相同，每个键的 {占位符} 集合一致', () => {
   const zh = Core.MESSAGES.zh;
   const en = Core.MESSAGES.en;

@@ -40,10 +40,13 @@ export async function run(ctx) {
 
   await ctx.selectLang('en');
   view = await ctx.snapshot();
+  const englishSubmit = await ctx.eval(
+    "(document.querySelector('#entry-form button[type=\"submit\"]') || {}).textContent || ''"
+  );
   ctx.expect(
     '点击 English 立即生效：<html lang>、标题与表单按钮换成英文',
-    view.lang === 'en' && view.title === 'Ledger',
-    view.lang + '/' + view.title
+    view.lang === 'en' && view.title === 'Ledger' && englishSubmit === 'Add entry',
+    view.lang + '/' + view.title + '/' + englishSubmit
   );
   ctx.expect(
     '切换提示与存储键写入 en',
