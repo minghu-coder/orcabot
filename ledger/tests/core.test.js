@@ -2516,3 +2516,62 @@ test('首屏内联脚本与 core.js 使用同一个皮肤与语言存储键', ()
   );
 });
 
+test('MESSAGES 中英文案对称：键集合完全相同，每个键的 {占位符} 集合一致', () => {
+  const zh = Core.MESSAGES.zh;
+  const en = Core.MESSAGES.en;
+  assert.ok(zh && en, 'MESSAGES 必须同时包含 zh 与 en');
+
+  const zhKeys = Object.keys(zh).sort();
+  const enKeys = Object.keys(en).sort();
+  const missingInEn = zhKeys.filter((key) => !Object.prototype.hasOwnProperty.call(en, key));
+  const extraInEn = enKeys.filter((key) => !Object.prototype.hasOwnProperty.call(zh, key));
+  assert.deepEqual(
+    { missingInEn, extraInEn },
+    { missingInEn: [], extraInEn: [] },
+    'zh/en 键集合必须完全相同；en 缺：' +
+      (missingInEn.join(', ') || '（无）') +
+      '；en 多：' +
+      (extraInEn.join(', ') || '（无）')
+  );
+
+  const placeholdersOf = (text) =>
+    Array.from(String(text).matchAll(/\{(\w+)\}/g), (match) => match[1]).sort();
+  const mismatches = [];
+  zhKeys.forEach((key) => {
+    assert.equal(typeof zh[key], 'string', 'zh 文案必须是字符串：' + key);
+    assert.equal(typeof en[key], 'string', 'en 文案必须是字符串：' + key);
+    assert.ok(zh[key].length > 0 && en[key].length > 0, '文案不能为空：' + key);
+    const zhPlaceholders = placeholdersOf(zh[key]);
+    const enPlaceholders = placeholdersOf(en[key]);
+    if (JSON.stringify(zhPlaceholders) !== JSON.stringify(enPlaceholders)) {
+      mismatches.push(key + '：zh[' + zhPlaceholders.join(', ') + '] vs en[' + enPlaceholders.join(', ') + ']');
+    }
+  });
+  assert.deepEqual(mismatches, [], '占位符集合不一致（缺参数的界面会漏填或残留原文）：\n' + mismatches.join('\n'));
+
+  // 每个占位符在 t() 里都能被替换：任取带占位符的键验证。
+  const sample = Core.t('en', 'list.emptyFiltered', { name: 'Food' });
+  assert.equal(sample, 'No entries for “Food”.');
+});
+
+test('语言与皮肤各自只写自己的存储键，互不覆写（N8）', () => {
+  const skinRaw = JSON.stringify({ version: 1, skin: 'paper' });
+  const langRaw = JSON.stringify({ version: 1, lang: 'en' });
+
+  const storage = makeStorage({ [Core.SKIN_STORAGE_KEY]: skinRaw });
+  assert.equal(Core.saveLang(storage, 'en'), true);
+  assert.equal(storage.getItem(Core.SKIN_STORAGE_KEY), skinRaw, '切换语言不改写皮肤配置');
+  assert.deepEqual(Core.loadSkin(storage), { skin: 'paper', issue: null });
+
+  const storage2 = makeStorage({ [Core.LANG_STORAGE_KEY]: langRaw });
+  assert.equal(Core.saveSkin(storage2, 'matcha'), true);
+  assert.equal(storage2.getItem(Core.LANG_STORAGE_KEY), langRaw, '切换皮肤不改写语言配置');
+  assert.deepEqual(Core.loadLang(storage2), { lang: 'en', issue: null });
+
+  const blank = makeStorage();
+  assert.equal(Core.saveLang(blank, 'zh'), true);
+  assert.equal(blank.getItem(Core.SKIN_STORAGE_KEY), null, '保存语言不创建皮肤键');
+  const blank2 = makeStorage();
+  assert.equal(Core.saveSkin(blank2, 'ink'), true);
+  assert.equal(blank2.getItem(Core.LANG_STORAGE_KEY), null, '保存皮肤不创建语言键');
+});

@@ -104,6 +104,14 @@ const SNAPSHOT_EXPRESSION = `(() => {
       label: (card.querySelector('.skin-option-name').firstChild || {}).nodeValue || '',
       active: card.classList.contains('is-active')
     })),
+    storedLang: localStorage.getItem(window.LedgerCore.LANG_STORAGE_KEY),
+    lang: document.documentElement.lang || '',
+    langCards: Array.from(document.querySelectorAll('#lang-list .lang-option')).map((card) => ({
+      value: card.dataset.langChoice,
+      code: (card.querySelector('.lang-code') || {}).textContent || '',
+      label: (card.querySelector('.skin-option-name').firstChild || {}).nodeValue || '',
+      active: card.classList.contains('is-active')
+    })),
     emptyVisible: !q('empty-state').hidden,
     statsEmptyVisible: !q('stats-empty').hidden,
     banner: { visible: !q('banner').hidden, text: q('banner-text').textContent },
@@ -280,6 +288,15 @@ class Context {
     })()`);
   }
 
+  async selectLang(value) {
+    await this.cdp.evaluate(`(() => {
+      const card = document.querySelector(${json('#lang-list .lang-option[data-lang-choice="' + value + '"]')});
+      if (!card) throw new Error('未找到语言卡片：' + ${json(String(value))});
+      card.click();
+      return true;
+    })()`);
+  }
+
   async openSettings() {
     await this.cdp.evaluate("(() => { document.getElementById('settings-open').click(); return true; })()");
   }
@@ -289,7 +306,7 @@ class Context {
   }
 
   async tab(name) {
-    const ids = { categories: 'tab-categories', bookkeepers: 'tab-bookkeepers', skins: 'tab-skins' };
+    const ids = { categories: 'tab-categories', bookkeepers: 'tab-bookkeepers', skins: 'tab-skins', lang: 'tab-lang' };
     const id = ids[name];
     if (!id) {
       throw new Error('未知设置页签：' + name);
