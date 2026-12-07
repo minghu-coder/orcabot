@@ -46,7 +46,8 @@ journey 是普通 ES module，导出 `async function run(ctx)`。内置的 `add-
 | `ctx.addEntry({amount, category, bookkeeper, mood, weather, place, note, date})` | 填表单并 `requestSubmit()`，未传的字段保持默认 |
 | `ctx.submitAmount(value)` | 只填金额并提交，用来测校验 |
 | `ctx.selectFilter(dim, value)` | `dim` 为 `category` / `bookkeeper` / `mood` / `weather` / `place`，会派发 `change` |
-| `ctx.openSettings()` / `ctx.closeSettings()` / `ctx.tab('categories'\|'bookkeepers'\|'skins')` | 设置弹窗与三个页签 |
+| `ctx.openSettings()` / `ctx.closeSettings()` / `ctx.tab('categories'\|'bookkeepers'\|'skins'\|'lang')` | 设置弹窗与四个页签（分类/记账人/皮肤/语言） |
+| `ctx.selectSkin(value)` / `ctx.selectLang(value)` | 点击设置里的皮肤卡片（`ink`/`paper`/`matcha`/`sakura`）或语言卡片（`zh`/`en`） |
 | `ctx.addCategory(name)` / `ctx.addBookkeeper(name)` | 通过设置表单提交；新名称会把焦点留在输入框，错误显示在 `#category-error` / `#bookkeeper-error` |
 | `ctx.rowAction(list, name, action)` | 点击设置行内 `button[data-action]`，`list` 为 `categories` 或 `bookkeepers` |
 | `ctx.renameRow(list, from, to)` | 点改名 → 填 `.rename-input` → 点保存 |
@@ -60,7 +61,7 @@ journey 是普通 ES module，导出 `async function run(ctx)`。内置的 `add-
 | `ctx.gif(name, options)` | 把已采的帧编码成 `<证据目录>/<name>.gif`；`options.delay` 单位 0.01 秒，默认 80 |
 | `ctx.sleep(ms)` | 等待动画/异步渲染 |
 
-稳定句柄优先用页面已有的 id 与 `data-*`：`#entry-list .entry[data-id]`、`.entry[data-mood]`、`.entry[data-weather]`、`.entry[data-place]`、`#stats .stat[data-category]`、`.category-row[data-category]`、`.bookkeeper-row[data-bookkeeper]`、`[data-action="delete|rename|save"]`。
+稳定句柄优先用页面已有的 id 与 `data-*`：`#entry-list .entry[data-id]`、`.entry[data-mood]`、`.entry[data-weather]`、`.entry[data-place]`、`#stats .stat[data-category]`、`.category-row[data-category]`、`.bookkeeper-row[data-bookkeeper]`、`#skin-list .skin-option[data-skin-choice]`、`#lang-list .lang-option[data-lang-choice]`、`[data-action="delete|rename|save"]`。
 
 ## Evidence
 
