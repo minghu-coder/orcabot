@@ -4029,7 +4029,7 @@ async function main() {
           amount: 100 + i,
           category: categories[i % categories.length],
           currency: ['CNY', 'USD', 'EUR'][i % 3],
-          date: i === 0 ? '2026-12-05' : i === 1 ? '2026-12-06' : '2026-12-0' + ((i % 5) + 1),
+          date: i === 0 ? '2026-12-05' : i === 1 ? '2026-12-06' : i === 2 ? '2026-12-07' : '2026-12-0' + ((i % 5) + 1),
           note: '任务 ' + i,
           bookkeeper: i % 2 === 0 ? '我' : '小明',
           mood: 'happy',
@@ -4061,13 +4061,13 @@ async function main() {
     const tasksView = await snapshot(cdp);
     const taskOf = (view, id) => view.tasks.find((task) => task.id === id);
     check(
-      '任务入口打开面板，固定展示 23 个任务',
+      '任务入口打开面板，固定展示 28 个任务',
       tasksView.tasksVisible &&
         tasksView.tasksButtonText === '任务' &&
         tasksView.tasksTitle === '任务' &&
-        tasksView.tasks.length === 23 &&
+        tasksView.tasks.length === 28 &&
         tasksView.tasks.map((task) => task.id).join(',') ===
-          'entry-10,entry-50,entry-100,mood-10,weather-10,place-10,checkin-7,category-all,bookkeeper-2,weekend,note-10,big-100,day-3,month-30,days-30,mood-all,weather-all,category-20,checkin-30,shop-1,currency-3,place-kinds-10,streak-14',
+          'entry-10,entry-50,entry-100,mood-10,weather-10,place-10,checkin-7,category-all,bookkeeper-2,weekend,note-10,big-100,day-3,month-30,days-30,mood-all,weather-all,category-20,checkin-30,shop-1,currency-3,place-kinds-10,streak-14,weekday-all,year-100,streak-entries-7,bookkeeper-3,currency-all',
       JSON.stringify({ visible: tasksView.tasksVisible, count: tasksView.tasks.length })
     );
     check(
@@ -4087,7 +4087,7 @@ async function main() {
         taskOf(tasksView, 'big-100').progress === '0/1' &&
         taskOf(tasksView, 'day-3').progress === '3/3' &&
         taskOf(tasksView, 'month-30').progress === '10/30' &&
-        taskOf(tasksView, 'days-30').progress === '6/30' &&
+        taskOf(tasksView, 'days-30').progress === '7/30' &&
         taskOf(tasksView, 'mood-all').progress === '1/4' &&
         taskOf(tasksView, 'weather-all').progress === '1/5' &&
         taskOf(tasksView, 'category-20').progress === '2/20' &&
@@ -4095,7 +4095,12 @@ async function main() {
         taskOf(tasksView, 'shop-1').progress === '0/1' &&
         taskOf(tasksView, 'currency-3').progress === '3/3' &&
         taskOf(tasksView, 'place-kinds-10').progress === '1/10' &&
-        taskOf(tasksView, 'streak-14').progress === '7/14',
+        taskOf(tasksView, 'streak-14').progress === '7/14' &&
+        taskOf(tasksView, 'weekday-all').progress === '5/5' &&
+        taskOf(tasksView, 'year-100').progress === '10/100' &&
+        taskOf(tasksView, 'streak-entries-7').progress === '7/7' &&
+        taskOf(tasksView, 'bookkeeper-3').progress === '2/3' &&
+        taskOf(tasksView, 'currency-all').progress === '3/6',
       JSON.stringify(tasksView.tasks.map((task) => task.id + ':' + task.progress + ':' + task.status))
     );
     check(
@@ -4108,6 +4113,8 @@ async function main() {
         taskOf(tasksView, 'day-3').claimLabel === '领取 +10' &&
         taskOf(tasksView, 'currency-3').claimable &&
         taskOf(tasksView, 'currency-3').claimLabel === '领取 +20' &&
+        taskOf(tasksView, 'weekday-all').claimable &&
+        taskOf(tasksView, 'weekday-all').claimLabel === '领取 +20' &&
         !taskOf(tasksView, 'entry-50').claimable &&
         !taskOf(tasksView, 'big-100').claimable &&
         !taskOf(tasksView, 'streak-14').claimable &&
@@ -4197,6 +4204,25 @@ async function main() {
       JSON.stringify(taskOf(currencyClaimView, 'currency-3'))
     );
 
+    await cdp.evaluate(
+      "(() => { document.querySelector('#task-list .task-item[data-task-id=\"weekday-all\"] button[data-action=\"claim\"]').click(); return true; })()"
+    );
+    const weekdayClaimView = await snapshot(cdp);
+    const weekdayClaimEvents = JSON.parse(weekdayClaimView.pointsStored).events;
+    const weekdayClaimEvent = weekdayClaimEvents[weekdayClaimEvents.length - 1];
+    check(
+      '工作日全勤任务领取 +20 并写入 task 事件',
+      weekdayClaimView.pointsBalance === '135' &&
+        weekdayClaimView.toastVisible &&
+        weekdayClaimView.toastText === '已领取「工作日全勤」+20 积分' &&
+        weekdayClaimEvents.length === 11 &&
+        weekdayClaimEvent.id === 'task:weekday-all' &&
+        weekdayClaimEvent.type === 'task' &&
+        weekdayClaimEvent.task === 'weekday-all' &&
+        weekdayClaimEvent.amount === 20,
+      JSON.stringify({ balance: weekdayClaimView.pointsBalance, event: weekdayClaimEvent })
+    );
+
     const repeatClaim = await cdp.evaluate(`(() => {
       const Core = window.LedgerCore;
       const entries = JSON.parse(localStorage.getItem(Core.STORAGE_KEY)).entries;
@@ -4207,7 +4233,7 @@ async function main() {
     })()`);
     check(
       '重复领取无效：状态为已领取且事件数不变',
-      repeatClaim.status === 'claimed' && repeatClaim.count === 10,
+      repeatClaim.status === 'claimed' && repeatClaim.count === 11,
       JSON.stringify(repeatClaim)
     );
 
@@ -4216,7 +4242,7 @@ async function main() {
     const tasksReloaded = await snapshot(cdp);
     check(
       '刷新后领取结果与积分余额保留',
-      tasksReloaded.pointsBalance === '115' &&
+      tasksReloaded.pointsBalance === '135' &&
         taskOf(tasksReloaded, 'entry-10').claimed &&
         taskOf(tasksReloaded, 'entry-10').status === '已领取' &&
         !taskOf(tasksReloaded, 'entry-10').claimable &&
@@ -4225,7 +4251,10 @@ async function main() {
         !taskOf(tasksReloaded, 'note-10').claimable &&
         taskOf(tasksReloaded, 'currency-3').claimed &&
         taskOf(tasksReloaded, 'currency-3').status === '已领取' &&
-        !taskOf(tasksReloaded, 'currency-3').claimable,
+        !taskOf(tasksReloaded, 'currency-3').claimable &&
+        taskOf(tasksReloaded, 'weekday-all').claimed &&
+        taskOf(tasksReloaded, 'weekday-all').status === '已领取' &&
+        !taskOf(tasksReloaded, 'weekday-all').claimable,
       JSON.stringify({
         balance: tasksReloaded.pointsBalance,
         status: taskOf(tasksReloaded, 'entry-10').status
@@ -4252,6 +4281,14 @@ async function main() {
         taskOf(tasksEnglish, 'day-3').claimLabel === 'Claim +10' &&
         taskOf(tasksEnglish, 'currency-3').name === 'Currency player' &&
         taskOf(tasksEnglish, 'currency-3').status === 'Claimed' &&
+        taskOf(tasksEnglish, 'weekday-all').name === 'Weekday sweep' &&
+        taskOf(tasksEnglish, 'weekday-all').status === 'Claimed' &&
+        taskOf(tasksEnglish, 'year-100').name === 'Year sprint' &&
+        taskOf(tasksEnglish, 'year-100').status === 'In progress' &&
+        taskOf(tasksEnglish, 'streak-entries-7').name === 'Entry streak' &&
+        taskOf(tasksEnglish, 'streak-entries-7').progress === '7/7' &&
+        taskOf(tasksEnglish, 'streak-entries-7').status === 'Ready to claim' &&
+        taskOf(tasksEnglish, 'bookkeeper-3').name === 'Three keepers' &&
         taskOf(tasksEnglish, 'place-kinds-10').name === 'Ten places' &&
         taskOf(tasksEnglish, 'place-kinds-10').progress === '1/10' &&
         taskOf(tasksEnglish, 'place-kinds-10').status === 'In progress' &&
