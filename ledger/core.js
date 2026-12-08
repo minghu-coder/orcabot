@@ -1530,6 +1530,8 @@
       'toast.skinChanged': '已切换皮肤为「{name}」',
       'toast.checkIn': '签到成功，获得 {points} 积分',
       'toast.checkInDone': '今天已经签到过了',
+      'toast.taskDone': '任务完成：{name}，+{points} 积分',
+      'toast.tasksDone': '完成任务 {count} 个，+{points} 积分',
       'toast.skinUnlocked': '已解锁皮肤「{name}」',
       'toast.pointsInsufficient': '积分不足，需要 {price} 积分',
       'toast.categoryAdded': '已添加分类「{name}」',
@@ -1580,6 +1582,28 @@
       'skin.sakura.description': '淡粉纸面',
       'points.label': '积分',
       'points.streak': '连续签到 {days} 天',
+      'tasks.reward': '+{points} 积分',
+      'tasks.done': '已完成',
+      'task.first-entry.name': '第一笔账',
+      'task.first-entry.desc': '记下第一笔支出',
+      'task.entries-10.name': '入门十笔',
+      'task.entries-10.desc': '累计记录 10 笔支出',
+      'task.entries-50.name': '记账五十',
+      'task.entries-50.desc': '累计记录 50 笔支出',
+      'task.entries-100.name': '百笔达成',
+      'task.entries-100.desc': '累计记录 100 笔支出',
+      'task.days-3.name': '三天有账',
+      'task.days-3.desc': '在 3 个不同的日期记过账',
+      'task.streak-7.name': '连续七天',
+      'task.streak-7.desc': '连续 7 天都有记录',
+      'task.categories-3.name': '分类尝鲜',
+      'task.categories-3.desc': '在 3 个不同分类记过账',
+      'task.categories-5.name': '分类行家',
+      'task.categories-5.desc': '在 5 个不同分类记过账',
+      'task.notes-5.name': '备注习惯',
+      'task.notes-5.desc': '记录 5 笔带备注的支出',
+      'task.moods-5.name': '心情手账',
+      'task.moods-5.desc': '记录 5 笔带心情的支出',
       'checkin.button': '签到 +{points}',
       'checkin.done': '今日已签到',
       'shop.locked': '需要 {price} 积分兑换',
@@ -1598,8 +1622,11 @@
       'settings.skinsHint': '选择一套界面皮肤，点击立即生效；用签到积分兑换新皮肤；偏好保存在本机浏览器。',
       'settings.langTitle': '语言设置',
       'settings.langHint': '选择界面语言，点击立即生效；只影响界面文字，不改动账本数据。',
+      'settings.tasksTitle': '任务成就',
+      'settings.tasksHint': '完成任务自动获得积分，每个任务只奖励一次。',
       'tabs.categories': '分类',
       'tabs.bookkeepers': '记账人',
+      'tabs.tasks': '任务',
       'tabs.skins': '皮肤',
       'tabs.lang': '语言',
       'footer.note': '数据仅保存在本机浏览器（localStorage），不会上传。',
@@ -1711,6 +1738,8 @@
       'toast.skinChanged': 'Skin switched to {name}',
       'toast.checkIn': 'Checked in and earned {points} points',
       'toast.checkInDone': 'Already checked in today',
+      'toast.taskDone': 'Task complete: {name}, +{points} points',
+      'toast.tasksDone': '{count} tasks complete, +{points} points',
       'toast.skinUnlocked': 'Unlocked the “{name}” skin',
       'toast.pointsInsufficient': 'Not enough points; this needs {price}',
       'toast.categoryAdded': 'Added category “{name}”',
@@ -1761,6 +1790,28 @@
       'skin.sakura.description': 'Pale pink paper',
       'points.label': 'Points',
       'points.streak': '{days}-day check-in streak',
+      'tasks.reward': '+{points} points',
+      'tasks.done': 'Done',
+      'task.first-entry.name': 'First entry',
+      'task.first-entry.desc': 'Record your first expense',
+      'task.entries-10.name': 'Getting started',
+      'task.entries-10.desc': 'Record 10 expenses in total',
+      'task.entries-50.name': 'Fifty entries',
+      'task.entries-50.desc': 'Record 50 expenses in total',
+      'task.entries-100.name': 'Hundred entries',
+      'task.entries-100.desc': 'Record 100 expenses in total',
+      'task.days-3.name': 'Three days',
+      'task.days-3.desc': 'Record expenses on 3 different days',
+      'task.streak-7.name': 'Seven-day streak',
+      'task.streak-7.desc': 'Record expenses 7 days in a row',
+      'task.categories-3.name': 'Category sampler',
+      'task.categories-3.desc': 'Use 3 different categories',
+      'task.categories-5.name': 'Category expert',
+      'task.categories-5.desc': 'Use 5 different categories',
+      'task.notes-5.name': 'Note taker',
+      'task.notes-5.desc': 'Add notes to 5 expenses',
+      'task.moods-5.name': 'Mood journal',
+      'task.moods-5.desc': 'Add a mood to 5 expenses',
       'checkin.button': 'Check in +{points}',
       'checkin.done': 'Checked in today',
       'shop.locked': 'Unlock for {price} points',
@@ -1782,8 +1833,11 @@
       'settings.langTitle': 'Language',
       'settings.langHint':
         'Pick the interface language. It applies immediately and never changes ledger data.',
+      'settings.tasksTitle': 'Tasks',
+      'settings.tasksHint': 'Tasks award points automatically when complete; each task rewards once.',
       'tabs.categories': 'Categories',
       'tabs.bookkeepers': 'Bookkeepers',
+      'tabs.tasks': 'Tasks',
       'tabs.skins': 'Skins',
       'tabs.lang': 'Language',
       'footer.note': 'Data stays in this browser (localStorage) and is never uploaded.',
@@ -2295,6 +2349,30 @@
   var POINTS_STORAGE_VERSION = 1;
   var CHECKIN_POINTS = 10;
 
+  // 任务：一张注册表 + 从记录推导的指标，不存 per-task 布尔值。
+  // 每个任务只奖励一次；奖励事件 id 固定为 task:<id>，重复触发、刷新都不会重发。
+  var TASK_DEFS = Object.freeze([
+    Object.freeze({ id: 'first-entry', points: 5, metric: 'count', target: 1 }),
+    Object.freeze({ id: 'entries-10', points: 10, metric: 'count', target: 10 }),
+    Object.freeze({ id: 'entries-50', points: 20, metric: 'count', target: 50 }),
+    Object.freeze({ id: 'entries-100', points: 30, metric: 'count', target: 100 }),
+    Object.freeze({ id: 'days-3', points: 10, metric: 'distinctDays', target: 3 }),
+    Object.freeze({ id: 'streak-7', points: 30, metric: 'dayStreak', target: 7 }),
+    Object.freeze({ id: 'categories-3', points: 10, metric: 'categoryCount', target: 3 }),
+    Object.freeze({ id: 'categories-5', points: 15, metric: 'categoryCount', target: 5 }),
+    Object.freeze({ id: 'notes-5', points: 10, metric: 'notedCount', target: 5 }),
+    Object.freeze({ id: 'moods-5', points: 10, metric: 'moodCount', target: 5 })
+  ]);
+
+  function taskInfo(id) {
+    for (var i = 0; i < TASK_DEFS.length; i++) {
+      if (TASK_DEFS[i].id === id) {
+        return TASK_DEFS[i];
+      }
+    }
+    return null;
+  }
+
   function checkinEventId(date) {
     return 'checkin:' + date;
   }
@@ -2305,7 +2383,8 @@
 
   /**
    * 清洗单条积分事件；形状不对的一律返回 null 丢弃。
-   * spend 的金额必须正好等于皮肤价格的相反数，防止日志里出现凭空折扣。
+   * spend 的金额必须正好等于皮肤价格的相反数，task 的金额必须正好等于该任务的固定积分，
+   * 防止日志里出现凭空折扣或超额奖励。
    */
   function sanitizePointsEvent(raw) {
     if (!isPlainObject(raw)) {
@@ -2321,6 +2400,13 @@
         return null;
       }
       return { id: id, type: 'checkin', amount: raw.amount, at: at };
+    }
+    if (raw.type === 'task') {
+      var task = taskInfo(typeof raw.task === 'string' ? raw.task : '');
+      if (!task || raw.amount !== task.points) {
+        return null;
+      }
+      return { id: id, type: 'task', task: task.id, amount: task.points, at: at };
     }
     if (raw.type === 'spend') {
       var skin = normalizeSkin(raw.skin);
@@ -2481,6 +2567,60 @@
   }
 
   /**
+   * 从记录推导任务指标。纯函数：输入乱序、缺字段都不影响结果。
+   * dayStreak 是“最长连续天数”，逐日比较用本地日期运算，不解析日期字符串，避免 UTC 陷阱。
+   */
+  function entryStats(entries) {
+    var list = Array.isArray(entries) ? entries : [];
+    var stats = {
+      count: list.length,
+      distinctDays: 0,
+      dayStreak: 0,
+      categoryCount: 0,
+      notedCount: 0,
+      moodCount: 0
+    };
+    var days = Object.create(null);
+    var categories = Object.create(null);
+    for (var i = 0; i < list.length; i++) {
+      var entry = list[i];
+      if (!isPlainObject(entry)) {
+        continue;
+      }
+      if (isValidDateString(entry.date)) {
+        days[entry.date] = true;
+      }
+      if (typeof entry.category === 'string' && entry.category !== '') {
+        categories[entry.category] = true;
+      }
+      if (typeof entry.note === 'string' && entry.note.trim() !== '') {
+        stats.notedCount += 1;
+      }
+      if (typeof entry.mood === 'string' && entry.mood.trim() !== '') {
+        stats.moodCount += 1;
+      }
+    }
+    var dates = Object.keys(days).sort();
+    stats.distinctDays = dates.length;
+    stats.categoryCount = Object.keys(categories).length;
+    var run = 0;
+    for (var j = 0; j < dates.length; j++) {
+      if (j === 0) {
+        run = 1;
+      } else {
+        var parts = dates[j - 1].split('-');
+        var cursor = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+        cursor.setDate(cursor.getDate() + 1);
+        run = todayString(cursor) === dates[j] ? run + 1 : 1;
+      }
+      if (run > stats.dayStreak) {
+        stats.dayStreak = run;
+      }
+    }
+    return stats;
+  }
+
+  /**
    * 签到：同一日期只记一次。
    * @returns {{status: 'ok'|'done'|'invalid', events: Array, event?: Object}}
    */
@@ -2526,6 +2666,65 @@
       at: typeof at === 'string' ? at : ''
     };
     return { status: 'ok', events: list.concat([event]), event: event };
+  }
+
+  function taskEventId(id) {
+    return 'task:' + id;
+  }
+
+  function isTaskDone(events, id) {
+    if (!Array.isArray(events)) {
+      return false;
+    }
+    for (var i = 0; i < events.length; i++) {
+      var event = events[i];
+      if (event && event.type === 'task' && event.task === id) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * 每个任务的进度：current 封顶在 target；已完成的任务固定显示满进度。
+   * metrics 的键与 TASK_DEFS.metric 同名，所以这里不需要按任务分支。
+   */
+  function tasksProgress(entries, events) {
+    var stats = entryStats(entries);
+    return TASK_DEFS.map(function (def) {
+      var done = isTaskDone(events, def.id);
+      var current = done ? def.target : Math.min(stats[def.metric] || 0, def.target);
+      return { id: def.id, points: def.points, target: def.target, current: current, done: done };
+    });
+  }
+
+  /**
+   * 给所有达标但还没记录的任务补一条奖励事件；已记录的不再重复发。
+   * 成就是单向的：之后删记录不会回撤已发的奖励。
+   * @returns {{status: 'ok'|'none', events: Array, completed: Array<{id: string, points: number}>}}
+   */
+  function applyTaskCompletions(events, entries, at) {
+    var list = Array.isArray(events) ? events : [];
+    var stats = entryStats(entries);
+    var completed = [];
+    var next = list;
+    for (var i = 0; i < TASK_DEFS.length; i++) {
+      var def = TASK_DEFS[i];
+      if ((stats[def.metric] || 0) < def.target || isTaskDone(next, def.id)) {
+        continue;
+      }
+      next = next.concat([
+        {
+          id: taskEventId(def.id),
+          type: 'task',
+          task: def.id,
+          amount: def.points,
+          at: typeof at === 'string' ? at : ''
+        }
+      ]);
+      completed.push({ id: def.id, points: def.points });
+    }
+    return { status: completed.length > 0 ? 'ok' : 'none', events: next, completed: completed };
   }
 
   /**
@@ -3117,6 +3316,7 @@
     POINTS_STORAGE_KEY: POINTS_STORAGE_KEY,
     POINTS_STORAGE_VERSION: POINTS_STORAGE_VERSION,
     CHECKIN_POINTS: CHECKIN_POINTS,
+    TASK_DEFS: TASK_DEFS,
     checkinEventId: checkinEventId,
     unlockEventId: unlockEventId,
     sanitizePointsEvent: sanitizePointsEvent,
@@ -3129,6 +3329,12 @@
     checkInStreak: checkInStreak,
     checkIn: checkIn,
     redeemSkin: redeemSkin,
+    taskEventId: taskEventId,
+    taskInfo: taskInfo,
+    entryStats: entryStats,
+    isTaskDone: isTaskDone,
+    tasksProgress: tasksProgress,
+    applyTaskCompletions: applyTaskCompletions,
     LANG_STORAGE_KEY: LANG_STORAGE_KEY,
     LANG_STORAGE_VERSION: LANG_STORAGE_VERSION,
     MESSAGES: MESSAGES,
