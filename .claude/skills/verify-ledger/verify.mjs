@@ -114,6 +114,24 @@ const SNAPSHOT_EXPRESSION = `(() => {
       disabled: q('checkin-button').disabled,
       label: q('checkin-button').textContent
     },
+    tasksButtonText: q('tasks-open').textContent,
+    tasksVisible: !q('tasks-backdrop').hidden,
+    tasksTitle: q('tasks-title').textContent,
+    tasksHint: q('tasks-hint').textContent,
+    tasks: Array.from(document.querySelectorAll('#task-list .task-item')).map((item) => {
+      const claim = item.querySelector('button[data-action="claim"]');
+      return {
+        id: item.dataset.taskId,
+        name: text(item.querySelector('.task-name')),
+        description: text(item.querySelector('.task-desc')),
+        progress: text(item.querySelector('.task-progress')),
+        reward: text(item.querySelector('.task-reward')),
+        status: text(item.querySelector('.task-status')),
+        claimable: !!claim,
+        claimLabel: claim ? claim.textContent : '',
+        claimed: item.classList.contains('is-claimed')
+      };
+    }),
     storedLang: localStorage.getItem(window.LedgerCore.LANG_STORAGE_KEY),
     lang: document.documentElement.lang || '',
     langCards: Array.from(document.querySelectorAll('#lang-list .lang-option')).map((card) => ({
