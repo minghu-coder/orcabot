@@ -56,8 +56,8 @@ function checkinEvent(date) {
   return { id: 'checkin:' + date, type: 'checkin', amount: 10, at: '' };
 }
 
-test('任务注册表固定 10 项，id 唯一、奖励与规格一致', () => {
-  assert.equal(Core.TASKS.length, 10);
+test('任务注册表固定 20 项，既有 10 项顺序与奖励不变', () => {
+  assert.equal(Core.TASKS.length, 20);
   assert.deepEqual(Core.TASK_VALUES, [
     'entry-10',
     'entry-50',
@@ -68,7 +68,17 @@ test('任务注册表固定 10 项，id 唯一、奖励与规格一致', () => {
     'checkin-7',
     'category-all',
     'bookkeeper-2',
-    'weekend'
+    'weekend',
+    'note-10',
+    'big-100',
+    'day-3',
+    'month-30',
+    'days-30',
+    'mood-all',
+    'weather-all',
+    'category-20',
+    'checkin-30',
+    'shop-1'
   ]);
   const rewards = {};
   Core.TASKS.forEach((task) => {
@@ -84,7 +94,17 @@ test('任务注册表固定 10 项，id 唯一、奖励与规格一致', () => {
     'checkin-7': 30,
     'category-all': 20,
     'bookkeeper-2': 10,
-    weekend: 10
+    weekend: 10,
+    'note-10': 15,
+    'big-100': 10,
+    'day-3': 10,
+    'month-30': 30,
+    'days-30': 30,
+    'mood-all': 20,
+    'weather-all': 20,
+    'category-20': 20,
+    'checkin-30': 30,
+    'shop-1': 15
   });
   assert.equal(Core.taskInfo('entry-10').id, 'entry-10');
   assert.equal(Core.taskInfo('missing'), null);
@@ -226,6 +246,227 @@ test('周末记账：周六与周日各一笔才完成', () => {
   assert.equal(status.complete, false);
 });
 
+test('备注习惯：带非空备注 9 笔不完成、10 笔完成，空白备注不算', () => {
+  const nine = entries(9, { note: '午饭' });
+  nine.push(entry({ note: '   ' }));
+  let status = statusOf(Core.taskStatus(nine, CATEGORIES, []), 'note-10');
+  assert.equal(status.current, 9);
+  assert.equal(status.complete, false);
+
+  status = statusOf(Core.taskStatus(entries(10, { note: '地铁' }), CATEGORIES, []), 'note-10');
+  assert.equal(status.current, 10);
+  assert.equal(status.complete, true);
+});
+
+test('一掷百金：9999 分不完成、10000 分完成，币种不影响判定', () => {
+  let status = statusOf(Core.taskStatus([entry({ amount: 9999 })], CATEGORIES, []), 'big-100');
+  assert.equal(status.current, 0);
+  assert.equal(status.target, 1);
+  assert.equal(status.complete, false);
+
+  status = statusOf(Core.taskStatus([entry({ amount: 10000 })], CATEGORIES, []), 'big-100');
+  assert.equal(status.current, 1);
+  assert.equal(status.complete, true);
+
+  status = statusOf(
+    Core.taskStatus([entry({ amount: 10000, currency: 'JPY' })], CATEGORIES, []),
+    'big-100'
+  );
+  assert.equal(status.complete, true);
+});
+
+test('忙碌一天：同一天 2 笔不完成、3 笔完成，跨天合计不算', () => {
+  let status = statusOf(
+    Core.taskStatus([entry({ date: '2026-12-08' }), entry({ date: '2026-12-08' })], CATEGORIES, []),
+    'day-3'
+  );
+  assert.equal(status.current, 2);
+  assert.equal(status.complete, false);
+
+  status = statusOf(
+    Core.taskStatus(
+      [
+        entry({ date: '2026-12-08' }),
+        entry({ date: '2026-12-08' }),
+        entry({ date: '2026-12-08' })
+      ],
+      CATEGORIES,
+      []
+    ),
+    'day-3'
+  );
+  assert.equal(status.current, 3);
+  assert.equal(status.complete, true);
+
+  status = statusOf(
+    Core.taskStatus(
+      [
+        entry({ date: '2026-12-08' }),
+        entry({ date: '2026-12-09' }),
+        entry({ date: '2026-12-10' })
+      ],
+      CATEGORIES,
+      []
+    ),
+    'day-3'
+  );
+  assert.equal(status.current, 1);
+  assert.equal(status.complete, false);
+});
+
+test('月度达人：同一自然月 29 笔不完成、30 笔完成，跨月不合并', () => {
+  let status = statusOf(Core.taskStatus(entries(29), CATEGORIES, []), 'month-30');
+  assert.equal(status.current, 29);
+  assert.equal(status.complete, false);
+
+  status = statusOf(Core.taskStatus(entries(30), CATEGORIES, []), 'month-30');
+  assert.equal(status.current, 30);
+  assert.equal(status.complete, true);
+
+  const split = entries(15, { date: '2026-12-15' }).concat(
+    entries(15, { date: '2027-01-15' })
+  );
+  status = statusOf(Core.taskStatus(split, CATEGORIES, []), 'month-30');
+  assert.equal(status.current, 15);
+  assert.equal(status.complete, false);
+});
+
+test('记账 30 天：不同日期 29 天不完成、30 天完成，重复日期只算一天', () => {
+  const start = Date.UTC(2026, 0, 1) / 86400000;
+  const dateAt = (index) => new Date((start + index) * 86400000).toISOString().slice(0, 10);
+
+  const twentyNine = [];
+  for (let i = 0; i < 29; i += 1) {
+    twentyNine.push(entry({ date: dateAt(i) }));
+  }
+  twentyNine.push(entry({ date: dateAt(0) }));
+  let status = statusOf(Core.taskStatus(twentyNine, CATEGORIES, []), 'days-30');
+  assert.equal(status.current, 29);
+  assert.equal(status.complete, false);
+
+  const thirty = [];
+  for (let i = 0; i < 30; i += 1) {
+    thirty.push(entry({ date: dateAt(i) }));
+  }
+  status = statusOf(Core.taskStatus(thirty, CATEGORIES, []), 'days-30');
+  assert.equal(status.current, 30);
+  assert.equal(status.complete, true);
+});
+
+test('心情全收集：3 种不完成、4 种完成，重复与非法值不算新种类', () => {
+  const three = ['happy', 'calm', 'heartache'].map((mood) => entry({ mood }));
+  three.push(entry({ mood: 'happy' }));
+  three.push(entry({ mood: 'nope' }));
+  let status = statusOf(Core.taskStatus(three, CATEGORIES, []), 'mood-all');
+  assert.equal(status.current, 3);
+  assert.equal(status.complete, false);
+
+  const four = ['happy', 'calm', 'heartache', 'impulsive'].map((mood) => entry({ mood }));
+  status = statusOf(Core.taskStatus(four, CATEGORIES, []), 'mood-all');
+  assert.equal(status.current, 4);
+  assert.equal(status.complete, true);
+});
+
+test('天气全收集：4 类不完成、5 类完成', () => {
+  const four = ['sunny', 'cloudy', 'overcast', 'rain'].map((weather) => entry({ weather }));
+  let status = statusOf(Core.taskStatus(four, CATEGORIES, []), 'weather-all');
+  assert.equal(status.current, 4);
+  assert.equal(status.complete, false);
+
+  const five = ['sunny', 'cloudy', 'overcast', 'rain', 'snow'].map((weather) =>
+    entry({ weather })
+  );
+  status = statusOf(Core.taskStatus(five, CATEGORIES, []), 'weather-all');
+  assert.equal(status.current, 5);
+  assert.equal(status.complete, true);
+});
+
+test('分类专精：任一当前分类 19 笔不完成、20 笔完成，按当前分类配置匹配', () => {
+  let status = statusOf(Core.taskStatus(entries(19, { category: '餐饮' }), CATEGORIES, []), 'category-20');
+  assert.equal(status.current, 19);
+  assert.equal(status.complete, false);
+
+  status = statusOf(Core.taskStatus(entries(20, { category: '餐饮' }), CATEGORIES, []), 'category-20');
+  assert.equal(status.current, 20);
+  assert.equal(status.complete, true);
+
+  const renamed = entries(20, { category: '吃饭' });
+  status = statusOf(Core.taskStatus(renamed, ['吃饭', '交通'], []), 'category-20');
+  assert.equal(status.current, 20);
+  assert.equal(status.complete, true);
+
+  status = statusOf(Core.taskStatus(entries(20, { category: '餐饮' }), ['吃饭'], []), 'category-20');
+  assert.equal(status.current, 0);
+  assert.equal(status.complete, false);
+});
+
+test('累计签到：不同日期 29 天不完成、30 天完成，不要求连续', () => {
+  const start = Date.UTC(2026, 0, 1) / 86400000;
+  const dateAt = (index) => new Date((start + index * 2) * 86400000).toISOString().slice(0, 10);
+
+  const twentyNine = [];
+  for (let i = 0; i < 29; i += 1) {
+    twentyNine.push(checkinEvent(dateAt(i)));
+  }
+  twentyNine.push(checkinEvent(dateAt(0)));
+  let status = statusOf(Core.taskStatus([], CATEGORIES, twentyNine), 'checkin-30');
+  assert.equal(status.current, 29);
+  assert.equal(status.complete, false);
+
+  const thirty = [];
+  for (let i = 0; i < 30; i += 1) {
+    thirty.push(checkinEvent(dateAt(i)));
+  }
+  status = statusOf(Core.taskStatus([], CATEGORIES, thirty), 'checkin-30');
+  assert.equal(status.current, 30);
+  assert.equal(Core.longestCheckInStreak(thirty), 1);
+  assert.equal(status.complete, true);
+});
+
+test('皮肤收藏家：没有 spend 事件不完成，兑换 1 个付费皮肤即完成', () => {
+  const checkin = checkinEvent('2026-12-08');
+  let status = statusOf(Core.taskStatus([], CATEGORIES, [checkin]), 'shop-1');
+  assert.equal(status.current, 0);
+  assert.equal(status.complete, false);
+
+  const spend = { id: 'unlock:paper', type: 'spend', skin: 'paper', amount: -100, at: '' };
+  status = statusOf(Core.taskStatus([], CATEGORIES, [checkin, spend]), 'shop-1');
+  assert.equal(status.current, 1);
+  assert.equal(status.complete, true);
+});
+
+test('新任务的领取幂等与 task 事件清洗同样生效', () => {
+  const noted = entries(10, { note: 'n' });
+  const first = Core.claimTask(noted, CATEGORIES, [], 'note-10', '');
+  assert.equal(first.status, 'ok');
+  assert.deepEqual(first.event, {
+    id: 'task:note-10',
+    type: 'task',
+    task: 'note-10',
+    amount: 15,
+    at: ''
+  });
+  assert.equal(Core.pointsBalance(first.events), 15);
+  const again = Core.claimTask(noted, CATEGORIES, first.events, 'note-10', '');
+  assert.equal(again.status, 'claimed');
+  assert.deepEqual(again.events, first.events);
+
+  const clean = Core.sanitizePoints({
+    version: 1,
+    events: [
+      { id: 'task:note-10', type: 'task', task: 'note-10', amount: 15, at: '' },
+      { id: 'task:note-10', type: 'task', task: 'note-10', amount: 15, at: '' },
+      { id: 'task:shop-1', type: 'task', task: 'shop-1', amount: 15, at: '' },
+      { id: 'task:shop-1-bad', type: 'task', task: 'shop-1', amount: 10, at: '' },
+      { id: 'task:big-100', type: 'task', task: 'big-100', amount: 10, at: '' }
+    ]
+  });
+  assert.deepEqual(
+    clean.events.map((event) => event.id + ':' + event.amount),
+    ['task:note-10:15', 'task:shop-1:15', 'task:big-100:10']
+  );
+});
+
 test('任务完成才能领取：事件形状固定、余额增加、重复领取不追加', () => {
   const ten = entries(10);
   const locked = Core.claimTask(entries(9), CATEGORIES, [], 'entry-10', '2026-12-08T00:00:00Z');
@@ -290,7 +531,7 @@ test('task 事件不改写账本，也不影响签到与皮肤语义', () => {
   assert.equal(Core.checkInStreak(claimed.events, '2026-12-08'), 0);
 });
 
-test('10 个任务的中英文案齐备，领取提示带奖励数字', () => {
+test('20 个任务的中英文案齐备，领取提示带奖励数字', () => {
   ['zh', 'en'].forEach((lang) => {
     Core.TASKS.forEach((task) => {
       assert.equal(typeof Core.MESSAGES[lang]['task.' + task.id + '.name'], 'string');

@@ -1613,6 +1613,26 @@
       'task.bookkeeper-2.description': '至少 2 个记账人各有记录',
       'task.weekend.name': '周末记账',
       'task.weekend.description': '周六、周日各记过 1 笔',
+      'task.note-10.name': '备注习惯',
+      'task.note-10.description': '带备注的记录满 10 笔',
+      'task.big-100.name': '一掷百金',
+      'task.big-100.description': '有一笔金额 ≥ ¥100 的记录',
+      'task.day-3.name': '忙碌一天',
+      'task.day-3.description': '同一天记录满 3 笔',
+      'task.month-30.name': '月度达人',
+      'task.month-30.description': '同一自然月记录满 30 笔',
+      'task.days-30.name': '记账 30 天',
+      'task.days-30.description': '在 30 个不同日期记过账',
+      'task.mood-all.name': '心情全收集',
+      'task.mood-all.description': '四种心情各记过至少 1 笔',
+      'task.weather-all.name': '天气全收集',
+      'task.weather-all.description': '五类天气各记过至少 1 笔',
+      'task.category-20.name': '分类专精',
+      'task.category-20.description': '任一分类累计满 20 笔',
+      'task.checkin-30.name': '累计签到',
+      'task.checkin-30.description': '累计签到满 30 天',
+      'task.shop-1.name': '皮肤收藏家',
+      'task.shop-1.description': '兑换过至少 1 个付费皮肤',
       'shop.locked': '需要 {price} 积分兑换',
       'shop.owned': '已拥有',
       'lang.listLabel': '语言列表',
@@ -1826,6 +1846,26 @@
       'task.bookkeeper-2.description': 'Have entries from at least 2 bookkeepers',
       'task.weekend.name': 'Weekend ledger',
       'task.weekend.description': 'Record an entry on both Saturday and Sunday',
+      'task.note-10.name': 'Note habit',
+      'task.note-10.description': 'Record 10 entries with a note',
+      'task.big-100.name': 'Big spender',
+      'task.big-100.description': 'Record a single entry of ¥100 or more',
+      'task.day-3.name': 'Busy day',
+      'task.day-3.description': 'Record 3 entries on the same day',
+      'task.month-30.name': 'Monthly pro',
+      'task.month-30.description': 'Record 30 entries in one calendar month',
+      'task.days-30.name': '30-day habit',
+      'task.days-30.description': 'Record entries on 30 different days',
+      'task.mood-all.name': 'Mood collector',
+      'task.mood-all.description': 'Use all four moods at least once',
+      'task.weather-all.name': 'Weather collector',
+      'task.weather-all.description': 'Use all five weather types at least once',
+      'task.category-20.name': 'Category specialist',
+      'task.category-20.description': 'Reach 20 entries in any one category',
+      'task.checkin-30.name': '30 check-ins',
+      'task.checkin-30.description': 'Check in on 30 different days',
+      'task.shop-1.name': 'Skin collector',
+      'task.shop-1.description': 'Unlock at least one paid skin',
       'shop.locked': 'Unlock for {price} points',
       'shop.owned': 'Owned',
       'lang.listLabel': 'Language list',
@@ -2608,7 +2648,17 @@
     Object.freeze({ id: 'checkin-7', metric: 'checkin-streak', target: 7, reward: 30 }),
     Object.freeze({ id: 'category-all', metric: 'categories', target: 0, reward: 20 }),
     Object.freeze({ id: 'bookkeeper-2', metric: 'bookkeepers', target: 2, reward: 10 }),
-    Object.freeze({ id: 'weekend', metric: 'weekend', target: 2, reward: 10 })
+    Object.freeze({ id: 'weekend', metric: 'weekend', target: 2, reward: 10 }),
+    Object.freeze({ id: 'note-10', metric: 'note', target: 10, reward: 15 }),
+    Object.freeze({ id: 'big-100', metric: 'big-entry', target: 1, reward: 10 }),
+    Object.freeze({ id: 'day-3', metric: 'same-day', target: 3, reward: 10 }),
+    Object.freeze({ id: 'month-30', metric: 'same-month', target: 30, reward: 30 }),
+    Object.freeze({ id: 'days-30', metric: 'distinct-days', target: 30, reward: 30 }),
+    Object.freeze({ id: 'mood-all', metric: 'mood-kinds', target: 4, reward: 20 }),
+    Object.freeze({ id: 'weather-all', metric: 'weather-kinds', target: 5, reward: 20 }),
+    Object.freeze({ id: 'category-20', metric: 'top-category', target: 20, reward: 20 }),
+    Object.freeze({ id: 'checkin-30', metric: 'checkin-days', target: 30, reward: 30 }),
+    Object.freeze({ id: 'shop-1', metric: 'owned-skins', target: 1, reward: 15 })
   ]);
   var TASK_VALUES = Object.freeze(
     TASKS.map(function (task) {
@@ -2639,10 +2689,7 @@
     );
   }
 
-  /**
-   * 最长连续签到天数：只看事件 id 里带合法日期的 checkin 事件，与“今天”无关。
-   */
-  function longestCheckInStreak(events) {
+  function checkInDays(events) {
     var days = Object.create(null);
     if (Array.isArray(events)) {
       for (var i = 0; i < events.length; i++) {
@@ -2659,7 +2706,14 @@
         }
       }
     }
-    var dates = Object.keys(days).sort();
+    return Object.keys(days).sort();
+  }
+
+  /**
+   * 最长连续签到天数：只看事件 id 里带合法日期的 checkin 事件，与“今天”无关。
+   */
+  function longestCheckInStreak(events) {
+    var dates = checkInDays(events);
     var best = 0;
     var run = 0;
     var previous = null;
@@ -2722,6 +2776,98 @@
       }
       return { current: (saturday ? 1 : 0) + (sunday ? 1 : 0), target: 2 };
     }
+    if (task.metric === 'note') {
+      var notes = 0;
+      for (i = 0; i < entries.length; i++) {
+        var noted = entries[i];
+        if (noted && typeof noted.note === 'string' && noted.note.trim() !== '') {
+          notes += 1;
+        }
+      }
+      return { current: notes, target: task.target };
+    }
+    if (task.metric === 'big-entry') {
+      for (i = 0; i < entries.length; i++) {
+        var big = entries[i];
+        if (big && Number.isInteger(big.amount) && big.amount >= 10000) {
+          return { current: 1, target: 1 };
+        }
+      }
+      return { current: 0, target: 1 };
+    }
+    if (
+      task.metric === 'same-day' ||
+      task.metric === 'same-month' ||
+      task.metric === 'distinct-days'
+    ) {
+      var dateCounts = Object.create(null);
+      for (i = 0; i < entries.length; i++) {
+        var dated = entries[i];
+        if (!dated || !isValidDateString(dated.date)) {
+          continue;
+        }
+        if (task.metric === 'same-day') {
+          dateCounts[dated.date] = (dateCounts[dated.date] || 0) + 1;
+        } else if (task.metric === 'same-month') {
+          var month = dated.date.slice(0, 7);
+          dateCounts[month] = (dateCounts[month] || 0) + 1;
+        } else {
+          dateCounts[dated.date] = 1;
+        }
+      }
+      var keys = Object.keys(dateCounts);
+      var most = 0;
+      if (task.metric === 'distinct-days') {
+        most = keys.length;
+      } else {
+        for (i = 0; i < keys.length; i++) {
+          if (dateCounts[keys[i]] > most) {
+            most = dateCounts[keys[i]];
+          }
+        }
+      }
+      return { current: most, target: task.target };
+    }
+    if (task.metric === 'mood-kinds' || task.metric === 'weather-kinds') {
+      var kinds = Object.create(null);
+      for (i = 0; i < entries.length; i++) {
+        var item = entries[i];
+        if (!item) {
+          continue;
+        }
+        var kind =
+          task.metric === 'mood-kinds'
+            ? normalizeMood(item.mood)
+            : normalizeWeather(item.weather);
+        if (kind !== '') {
+          kinds[kind] = true;
+        }
+      }
+      return { current: Object.keys(kinds).length, target: task.target };
+    }
+    if (task.metric === 'top-category') {
+      var mostInCategory = 0;
+      for (i = 0; i < categories.length; i++) {
+        var category = categoryKey(categories[i]);
+        var categoryCount = 0;
+        for (var j = 0; j < entries.length; j++) {
+          var entry = entries[j];
+          if (entry && categoryKey(entry.category) === category) {
+            categoryCount += 1;
+          }
+        }
+        if (categoryCount > mostInCategory) {
+          mostInCategory = categoryCount;
+        }
+      }
+      return { current: mostInCategory, target: task.target };
+    }
+    if (task.metric === 'checkin-days') {
+      return { current: checkInDays(events).length, target: task.target };
+    }
+    if (task.metric === 'owned-skins') {
+      return { current: ownedSkins(events).length - 1, target: task.target };
+    }
     if (task.metric === 'checkin-streak') {
       return { current: longestCheckInStreak(events), target: task.target };
     }
@@ -2745,7 +2891,7 @@
   }
 
   /**
-   * 10 个任务的当前状态：进度、是否完成、是否已领取。
+   * 20 个任务的当前状态：进度、是否完成、是否已领取。
    * @param {Array} entries
    * @param {Array} categories 当前分类配置
    * @param {Array} events 积分事件日志
