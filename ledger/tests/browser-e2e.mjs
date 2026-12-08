@@ -212,7 +212,13 @@ const SNAPSHOT_EXPRESSION = `(() => {
     },
     bookkeeperStored: localStorage.getItem(window.LedgerCore.BOOKKEEPER_STORAGE_KEY),
     avatarValues: window.LedgerCore.AVATAR_VALUES.slice(),
-    avatarEmojis: window.LedgerCore.AVATARS.map((avatar) => avatar.emoji)
+    avatarEmojis: window.LedgerCore.AVATARS.map((avatar) => avatar.emoji),
+    pointsLabel: document.querySelector('.points-label').textContent,
+    pointsBalance: document.getElementById('points-balance').textContent,
+    checkinStreak: document.getElementById('checkin-streak').textContent,
+    checkinButtonText: document.getElementById('checkin-button').textContent,
+    checkinDisabled: document.getElementById('checkin-button').disabled,
+    pointsStored: localStorage.getItem(window.LedgerCore.POINTS_STORAGE_KEY)
   };
 })()`;
 
@@ -3706,6 +3712,145 @@ async function main() {
       JSON.stringify(mobileEnglishPage)
     );
     await cdp.send('Emulation.clearDeviceMetricsOverride');
+
+    // ---------- 签到与积分 ----------
+    await cdp.evaluate(`(() => {
+      localStorage.removeItem(window.LedgerCore.LANG_STORAGE_KEY);
+      localStorage.removeItem(window.LedgerCore.POINTS_STORAGE_KEY);
+      return true;
+    })()`);
+    await reloadPage(cdp);
+    const checkinBefore = await snapshot(cdp);
+    check(
+      '签到入口初始显示 0 积分与可用按钮',
+      !checkinBefore.bannerVisible &&
+        checkinBefore.pointsLabel === '积分' &&
+        checkinBefore.pointsBalance === '0' &&
+        checkinBefore.checkinButtonText === '签到 +10' &&
+        !checkinBefore.checkinDisabled &&
+        checkinBefore.checkinStreak === '' &&
+        checkinBefore.pointsStored === null,
+      JSON.stringify({
+        banner: checkinBefore.bannerText,
+        label: checkinBefore.pointsLabel,
+        balance: checkinBefore.pointsBalance,
+        text: checkinBefore.checkinButtonText,
+        disabled: checkinBefore.checkinDisabled,
+        streak: checkinBefore.checkinStreak,
+        stored: checkinBefore.pointsStored
+      })
+    );
+
+    await cdp.evaluate("document.getElementById('checkin-button').click(); true");
+    await delay(100);
+    const checkinAfter = await snapshot(cdp);
+    const checkinToday = await cdp.evaluate('window.LedgerCore.todayString()');
+    check(
+      '点击签到得 10 积分：按钮禁用、连续 1 天、提示正确',
+      checkinAfter.toastVisible &&
+        checkinAfter.toastText === '签到成功，获得 10 积分' &&
+        checkinAfter.pointsBalance === '10' &&
+        checkinAfter.checkinDisabled &&
+        checkinAfter.checkinButtonText === '今日已签到' &&
+        checkinAfter.checkinStreak === '连续签到 1 天',
+      JSON.stringify({
+        toast: checkinAfter.toastText,
+        balance: checkinAfter.pointsBalance,
+        disabled: checkinAfter.checkinDisabled,
+        text: checkinAfter.checkinButtonText,
+        streak: checkinAfter.checkinStreak
+      })
+    );
+
+    const checkinLog = JSON.parse(checkinAfter.pointsStored);
+    check(
+      '签到写入事件日志，事件 id 为当天日期',
+      checkinLog.version === 1 &&
+        checkinLog.events.length === 1 &&
+        checkinLog.events[0].id === 'checkin:' + checkinToday &&
+        checkinLog.events[0].type === 'checkin' &&
+        checkinLog.events[0].amount === 10 &&
+        /^\d{4}-\d{2}-\d{2}T/.test(checkinLog.events[0].at),
+      checkinAfter.pointsStored
+    );
+    check('签到不触碰账本记录', checkinAfter.stored === checkinBefore.stored);
+
+    await reloadPage(cdp);
+    const checkinReloaded = await snapshot(cdp);
+    check(
+      '刷新后保持已签到与 10 积分',
+      checkinReloaded.pointsBalance === '10' &&
+        checkinReloaded.checkinDisabled &&
+        checkinReloaded.checkinButtonText === '今日已签到' &&
+        checkinReloaded.checkinStreak === '连续签到 1 天' &&
+        !checkinReloaded.bannerVisible,
+      JSON.stringify({
+        balance: checkinReloaded.pointsBalance,
+        disabled: checkinReloaded.checkinDisabled,
+        streak: checkinReloaded.checkinStreak,
+        banner: checkinReloaded.bannerText
+      })
+    );
+
+    await cdp.evaluate("document.getElementById('checkin-button').click(); true");
+    await delay(50);
+    const checkinSecond = await snapshot(cdp);
+    check(
+      '同日再次点击不会重复计分',
+      JSON.parse(checkinSecond.pointsStored).events.length === 1 && checkinSecond.pointsBalance === '10',
+      checkinSecond.pointsStored
+    );
+
+    await cdp.evaluate("localStorage.setItem(window.LedgerCore.POINTS_STORAGE_KEY, '{oops'); true");
+    await reloadPage(cdp);
+    const checkinCorrupt = await snapshot(cdp);
+    check(
+      '积分数据损坏时提示并回到 0 分，保留原始数据',
+      checkinCorrupt.bannerVisible &&
+        checkinCorrupt.bannerText === '积分数据无法读取，已从零开始。' &&
+        checkinCorrupt.pointsBalance === '0' &&
+        !checkinCorrupt.checkinDisabled &&
+        checkinCorrupt.pointsStored === '{oops',
+      JSON.stringify({
+        banner: checkinCorrupt.bannerText,
+        balance: checkinCorrupt.pointsBalance,
+        stored: checkinCorrupt.pointsStored
+      })
+    );
+
+    await cdp.evaluate(`(() => {
+      localStorage.setItem(window.LedgerCore.LANG_STORAGE_KEY, JSON.stringify({ version: 1, lang: 'en' }));
+      localStorage.setItem(
+        window.LedgerCore.POINTS_STORAGE_KEY,
+        JSON.stringify({
+          version: 1,
+          events: [{ id: 'checkin:' + window.LedgerCore.todayString(), type: 'checkin', amount: 10, at: '' }]
+        })
+      );
+      return true;
+    })()`);
+    await reloadPage(cdp);
+    const checkinEnglish = await snapshot(cdp);
+    check(
+      '英文界面签到状态同步翻译',
+      checkinEnglish.pointsLabel === 'Points' &&
+        checkinEnglish.pointsBalance === '10' &&
+        checkinEnglish.checkinDisabled &&
+        checkinEnglish.checkinButtonText === 'Checked in today' &&
+        checkinEnglish.checkinStreak === '1-day check-in streak',
+      JSON.stringify({
+        label: checkinEnglish.pointsLabel,
+        text: checkinEnglish.checkinButtonText,
+        streak: checkinEnglish.checkinStreak
+      })
+    );
+
+    await cdp.evaluate(`(() => {
+      localStorage.removeItem(window.LedgerCore.LANG_STORAGE_KEY);
+      localStorage.removeItem(window.LedgerCore.POINTS_STORAGE_KEY);
+      return true;
+    })()`);
+    await reloadPage(cdp);
 
     check('页面无未捕获异常', pageErrors.length === 0, pageErrors.join(' | '));
 

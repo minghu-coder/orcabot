@@ -859,6 +859,69 @@ select[aria-invalid="true"]:focus {
   color: var(--text);
 }
 
+.points-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.points-card {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 8px 12px;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  white-space: nowrap;
+}
+
+.points-label {
+  color: var(--muted);
+  font-size: 0.74rem;
+  letter-spacing: 0.08em;
+}
+
+.points-value {
+  color: var(--accent);
+  font-size: 1rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.points-streak {
+  color: var(--muted);
+  font-size: 0.72rem;
+}
+
+.points-streak:empty {
+  display: none;
+}
+
+.btn-checkin {
+  padding: 8px 14px;
+  background: var(--surface);
+  border: 1px solid var(--accent-border-strong);
+  border-radius: 10px;
+  color: var(--text);
+  font: inherit;
+  font-size: 0.78rem;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 0.15s ease, background 0.15s ease, border-color 0.15s ease;
+}
+
+.btn-checkin:hover:not(:disabled) {
+  background: var(--surface-hover);
+}
+
+.btn-checkin:disabled {
+  border-color: var(--border);
+  color: var(--muted);
+  cursor: default;
+}
+
 .modal-backdrop {
   position: fixed;
   inset: 0;
@@ -1200,6 +1263,7 @@ select[aria-invalid="true"]:focus {
 }
 
 .btn-settings:focus-visible,
+.btn-checkin:focus-visible,
 .btn-secondary:focus-visible,
 .modal-close:focus-visible,
 .settings-tab:focus-visible,

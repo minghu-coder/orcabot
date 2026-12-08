@@ -93,6 +93,9 @@
     filterWeather: document.getElementById('filter-weather'),
     filterPlace: document.getElementById('filter-place'),
     settingsOpen: document.getElementById('settings-open'),
+    pointsBalance: document.getElementById('points-balance'),
+    checkinStreak: document.getElementById('checkin-streak'),
+    checkinButton: document.getElementById('checkin-button'),
     settingsBackdrop: document.getElementById('settings-backdrop'),
     settingsClose: document.getElementById('settings-close'),
     settingsTitle: document.getElementById('settings-title'),
@@ -125,6 +128,7 @@
     bookkeepers: Core.DEFAULT_BOOKKEEPERS.slice(),
     defaultBookkeeper: Core.DEFAULT_BOOKKEEPER,
     avatars: {},
+    pointsEvents: [],
     skin: Core.DEFAULT_SKIN,
     lang: Core.DEFAULT_LANG,
     filter: '',
@@ -239,6 +243,17 @@
     return ok;
   }
 
+  function persistPoints(events) {
+    if (!state.storage) {
+      return false;
+    }
+    var ok = Core.savePoints(state.storage, events);
+    if (!ok) {
+      showBanner(msg('banner.pointsSaveFailed'), 'error');
+    }
+    return ok;
+  }
+
   function persistLang() {
     if (!state.storage) {
       return false;
@@ -314,6 +329,36 @@
     showToast(msg('toast.skinChanged', { name: msg('skin.' + normalized + '.label') }), null);
   }
 
+  function renderPoints() {
+    var today = Core.todayString();
+    var checked = Core.isCheckedIn(state.pointsEvents, today);
+    var streak = Core.checkInStreak(state.pointsEvents, today);
+    elements.pointsBalance.textContent = String(Core.pointsBalance(state.pointsEvents));
+    elements.checkinButton.disabled = checked;
+    elements.checkinButton.textContent = checked
+      ? msg('checkin.done')
+      : msg('checkin.button', { points: Core.CHECKIN_POINTS });
+    elements.checkinStreak.textContent = streak > 0 ? msg('points.streak', { days: streak }) : '';
+  }
+
+  function handleCheckIn() {
+    var result = Core.checkIn(state.pointsEvents, Core.todayString(), new Date().toISOString());
+    if (result.status === 'done') {
+      renderPoints();
+      showToast(msg('toast.checkInDone'), null);
+      return;
+    }
+    if (result.status !== 'ok') {
+      return;
+    }
+    if (!persistPoints(result.events)) {
+      return;
+    }
+    state.pointsEvents = result.events;
+    renderPoints();
+    showToast(msg('toast.checkIn', { points: Core.CHECKIN_POINTS }), null);
+  }
+
   function renderLangList() {
     elements.langList.textContent = '';
     Core.LANGS.forEach(function (lang) {
@@ -363,6 +408,7 @@
     renderBookkeeperList();
     renderSkinList();
     renderLangList();
+    renderPoints();
     renderCategorySelect();
     renderFilterOptions();
     renderBookkeeperSelect();
@@ -1516,14 +1562,15 @@
     );
   }
 
-  function refreshStorageWarning(loaded, loadedCategories, loadedBookkeepers, loadedSkin, loadedLang) {
+  function refreshStorageWarning(loaded, loadedCategories, loadedBookkeepers, loadedSkin, loadedLang, loadedPoints) {
     if (
       !state.storage ||
       loaded.issue === 'unavailable' ||
       loadedCategories.issue === 'unavailable' ||
       loadedBookkeepers.issue === 'unavailable' ||
       loadedSkin.issue === 'unavailable' ||
-      loadedLang.issue === 'unavailable'
+      loadedLang.issue === 'unavailable' ||
+      loadedPoints.issue === 'unavailable'
     ) {
       showBanner(msg('banner.storageUnavailable'), 'error');
       return;
@@ -1546,6 +1593,10 @@
     }
     if (loadedLang.issue === 'corrupt' || loadedLang.issue === 'invalid') {
       showBanner(msg('banner.langUnreadable'), 'error');
+      return;
+    }
+    if (loadedPoints.issue === 'corrupt' || loadedPoints.issue === 'invalid') {
+      showBanner(msg('banner.pointsUnreadable'), 'error');
       return;
     }
     if (loaded.issue === 'repaired') {
@@ -1673,8 +1724,14 @@
 
     var loadedLang = Core.loadLang(state.storage);
     applyLang(loadedLang.lang);
+
+    var loadedPoints = Core.loadPoints(state.storage);
+    state.pointsEvents = loadedPoints.events;
+
     renderAll();
-    refreshStorageWarning(loaded, loadedCategories, loadedBookkeepers, loadedSkin, loadedLang);
+    refreshStorageWarning(loaded, loadedCategories, loadedBookkeepers, loadedSkin, loadedLang, loadedPoints);
+
+    elements.checkinButton.addEventListener('click', handleCheckIn);
 
     elements.form.addEventListener('submit', handleSubmit);
     elements.amount.addEventListener('input', function () {
