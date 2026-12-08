@@ -1325,6 +1325,7 @@
   var SKINS = Object.freeze([
     Object.freeze({
       value: 'ink',
+      price: 0,
       label: '墨夜',
       description: '深色，默认皮肤',
       scheme: 'dark',
@@ -1333,6 +1334,7 @@
     }),
     Object.freeze({
       value: 'paper',
+      price: 100,
       label: '纸白',
       description: '明亮纸面，清晰配色',
       scheme: 'light',
@@ -1341,6 +1343,7 @@
     }),
     Object.freeze({
       value: 'matcha',
+      price: 200,
       label: '抹茶',
       description: '柔和绿色纸面',
       scheme: 'light',
@@ -1349,6 +1352,7 @@
     }),
     Object.freeze({
       value: 'sakura',
+      price: 400,
       label: '樱花',
       description: '淡粉纸面',
       scheme: 'light',
@@ -1524,6 +1528,10 @@
       'toast.undo': '撤销',
       'toast.langChanged': '已切换语言为「{name}」',
       'toast.skinChanged': '已切换皮肤为「{name}」',
+      'toast.checkIn': '签到成功，获得 {points} 积分',
+      'toast.checkInDone': '今天已经签到过了',
+      'toast.skinUnlocked': '已解锁皮肤「{name}」',
+      'toast.pointsInsufficient': '积分不足，需要 {price} 积分',
       'toast.categoryAdded': '已添加分类「{name}」',
       'toast.categoryDeleted': '已删除分类「{name}」',
       'toast.bookkeeperAdded': '已添加记账人「{name}」',
@@ -1570,6 +1578,12 @@
       'skin.matcha.description': '柔和绿色纸面',
       'skin.sakura.label': '樱花',
       'skin.sakura.description': '淡粉纸面',
+      'points.label': '积分',
+      'points.streak': '连续签到 {days} 天',
+      'checkin.button': '签到 +{points}',
+      'checkin.done': '今日已签到',
+      'shop.locked': '需要 {price} 积分兑换',
+      'shop.owned': '已拥有',
       'lang.listLabel': '语言列表',
       'lang.zh.description': '界面文字使用简体中文',
       'lang.en.description': '界面文字使用英文',
@@ -1581,7 +1595,7 @@
       'settings.bookkeepersHint':
         '名称 1–12 个字符，最多 50 个记账人，不能重名；有记录使用的记账人不能删除，至少保留 1 个。',
       'settings.skinsTitle': '皮肤设置',
-      'settings.skinsHint': '选择一套界面皮肤，点击立即生效；偏好保存在本机浏览器。',
+      'settings.skinsHint': '选择一套界面皮肤，点击立即生效；用签到积分兑换新皮肤；偏好保存在本机浏览器。',
       'settings.langTitle': '语言设置',
       'settings.langHint': '选择界面语言，点击立即生效；只影响界面文字，不改动账本数据。',
       'tabs.categories': '分类',
@@ -1599,6 +1613,8 @@
       'banner.categoriesUnreadable': '分类设置无法读取，已恢复为默认分类。',
       'banner.bookkeepersUnreadable': '记账人设置无法读取，已恢复为默认记账人。',
       'banner.skinUnreadable': '皮肤设置无法读取，已恢复为默认皮肤。',
+      'banner.pointsUnreadable': '积分数据无法读取，已从零开始。',
+      'banner.pointsSaveFailed': '无法保存积分数据（可能空间已满或被浏览器限制），签到和兑换可能在刷新后丢失。',
       'banner.langUnreadable': '语言设置无法读取，已恢复为默认中文。',
       'banner.repaired': '本地数据已自动修复：{details}。',
       'banner.repairedFields': '{count} 条记录字段缺失，已自动补齐',
@@ -1693,6 +1709,10 @@
       'toast.undo': 'Undo',
       'toast.langChanged': 'Language switched to {name}',
       'toast.skinChanged': 'Skin switched to {name}',
+      'toast.checkIn': 'Checked in and earned {points} points',
+      'toast.checkInDone': 'Already checked in today',
+      'toast.skinUnlocked': 'Unlocked the “{name}” skin',
+      'toast.pointsInsufficient': 'Not enough points; this needs {price}',
       'toast.categoryAdded': 'Added category “{name}”',
       'toast.categoryDeleted': 'Deleted category “{name}”',
       'toast.bookkeeperAdded': 'Added bookkeeper “{name}”',
@@ -1739,6 +1759,12 @@
       'skin.matcha.description': 'Soft green paper',
       'skin.sakura.label': 'Sakura',
       'skin.sakura.description': 'Pale pink paper',
+      'points.label': 'Points',
+      'points.streak': '{days}-day check-in streak',
+      'checkin.button': 'Check in +{points}',
+      'checkin.done': 'Checked in today',
+      'shop.locked': 'Unlock for {price} points',
+      'shop.owned': 'Owned',
       'lang.listLabel': 'Language list',
       'lang.zh.description': 'Interface in Simplified Chinese',
       'lang.en.description': 'Interface in English',
@@ -1751,7 +1777,8 @@
       'settings.bookkeepersHint':
         'Names are 1–12 characters, up to 50 bookkeepers, no duplicates; a bookkeeper still used by an entry cannot be deleted, and at least one must remain.',
       'settings.skinsTitle': 'Skins',
-      'settings.skinsHint': 'Pick a skin. It applies immediately and is saved in this browser.',
+      'settings.skinsHint':
+        'Pick a skin. It applies immediately; unlock new skins with check-in points; the choice is saved in this browser.',
       'settings.langTitle': 'Language',
       'settings.langHint':
         'Pick the interface language. It applies immediately and never changes ledger data.',
@@ -1777,6 +1804,9 @@
       'banner.categoriesUnreadable': 'Category settings could not be read; defaults restored.',
       'banner.bookkeepersUnreadable': 'Bookkeeper settings could not be read; defaults restored.',
       'banner.skinUnreadable': 'Skin settings could not be read; the default skin was restored.',
+      'banner.pointsUnreadable': 'Points data could not be read; starting from zero.',
+      'banner.pointsSaveFailed':
+        'Cannot save points data (storage may be full or blocked); check-ins and unlocks may be lost after a refresh.',
       'banner.langUnreadable': 'Language settings could not be read; Chinese was restored.',
       'banner.repaired': 'Local data was repaired automatically: {details}.',
       'banner.repairedFields': '{count} entries had missing fields, now filled in',
@@ -2257,6 +2287,245 @@
       return crypto.randomUUID();
     }
     return 'entry-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
+  }
+
+  // 积分：一份 append-only 事件日志，余额和已解锁皮肤都从日志推导，不另存。
+  // 事件 id 由日期或皮肤名决定，所以重复点击、刷新、多标签页都不会重复记账。
+  var POINTS_STORAGE_KEY = 'orcabot.ledger.points.v1';
+  var POINTS_STORAGE_VERSION = 1;
+  var CHECKIN_POINTS = 10;
+
+  function checkinEventId(date) {
+    return 'checkin:' + date;
+  }
+
+  function unlockEventId(skin) {
+    return 'unlock:' + skin;
+  }
+
+  /**
+   * 清洗单条积分事件；形状不对的一律返回 null 丢弃。
+   * spend 的金额必须正好等于皮肤价格的相反数，防止日志里出现凭空折扣。
+   */
+  function sanitizePointsEvent(raw) {
+    if (!isPlainObject(raw)) {
+      return null;
+    }
+    var id = typeof raw.id === 'string' ? raw.id : '';
+    if (id === '') {
+      return null;
+    }
+    var at = typeof raw.at === 'string' ? raw.at : '';
+    if (raw.type === 'checkin') {
+      if (!Number.isInteger(raw.amount) || raw.amount <= 0) {
+        return null;
+      }
+      return { id: id, type: 'checkin', amount: raw.amount, at: at };
+    }
+    if (raw.type === 'spend') {
+      var skin = normalizeSkin(raw.skin);
+      if (skin === '') {
+        return null;
+      }
+      var price = skinInfo(skin).price;
+      if (price <= 0 || raw.amount !== -price) {
+        return null;
+      }
+      return { id: id, type: 'spend', skin: skin, amount: -price, at: at };
+    }
+    return null;
+  }
+
+  function sanitizePoints(raw) {
+    if (
+      !isPlainObject(raw) ||
+      raw.version !== POINTS_STORAGE_VERSION ||
+      !Array.isArray(raw.events)
+    ) {
+      return { events: [], issue: 'invalid' };
+    }
+    var events = [];
+    var seen = Object.create(null);
+    for (var i = 0; i < raw.events.length; i++) {
+      var event = sanitizePointsEvent(raw.events[i]);
+      if (!event || seen[event.id]) {
+        continue;
+      }
+      seen[event.id] = true;
+      events.push(event);
+    }
+    return { events: events, issue: null };
+  }
+
+  function loadPoints(storage) {
+    if (!storage || typeof storage.getItem !== 'function') {
+      return { events: [], issue: 'unavailable' };
+    }
+    var text;
+    try {
+      text = storage.getItem(POINTS_STORAGE_KEY);
+    } catch (error) {
+      return { events: [], issue: 'unavailable' };
+    }
+    if (text === null || text === undefined || text === '') {
+      return { events: [], issue: null };
+    }
+    var parsed;
+    try {
+      parsed = JSON.parse(text);
+    } catch (error) {
+      return { events: [], issue: 'corrupt' };
+    }
+    return sanitizePoints(parsed);
+  }
+
+  function savePoints(storage, events) {
+    if (!storage || typeof storage.setItem !== 'function') {
+      return false;
+    }
+    var clean = sanitizePoints({ version: POINTS_STORAGE_VERSION, events: events });
+    try {
+      storage.setItem(
+        POINTS_STORAGE_KEY,
+        JSON.stringify({ version: POINTS_STORAGE_VERSION, events: clean.events })
+      );
+      return true;
+    } catch (error) {
+      return false;
+    }
+  }
+
+  function pointsBalance(events) {
+    var total = 0;
+    if (!Array.isArray(events)) {
+      return 0;
+    }
+    for (var i = 0; i < events.length; i++) {
+      var event = events[i];
+      if (event && Number.isInteger(event.amount)) {
+        total += event.amount;
+      }
+    }
+    return total;
+  }
+
+  // 墨夜是默认皮肤，永远拥有；其余皮肤拥有即日志里有它的 spend 事件。
+  function ownedSkins(events) {
+    var owned = Object.create(null);
+    owned[DEFAULT_SKIN] = true;
+    if (Array.isArray(events)) {
+      for (var i = 0; i < events.length; i++) {
+        var event = events[i];
+        if (event && event.type === 'spend') {
+          var skin = normalizeSkin(event.skin);
+          if (skin !== '') {
+            owned[skin] = true;
+          }
+        }
+      }
+    }
+    return SKIN_VALUES.filter(function (value) {
+      return owned[value] === true;
+    });
+  }
+
+  function isCheckedIn(events, today) {
+    if (!isValidDateString(today) || !Array.isArray(events)) {
+      return false;
+    }
+    var id = checkinEventId(today);
+    for (var i = 0; i < events.length; i++) {
+      var event = events[i];
+      if (event && event.type === 'checkin' && event.id === id) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * 连续签到天数：从今天（今天没签就从昨天）往回数，断一天就停。
+   * 只用本地日期运算，避免时区把“今天”算错。
+   */
+  function checkInStreak(events, today) {
+    if (!isValidDateString(today)) {
+      return 0;
+    }
+    var days = Object.create(null);
+    if (Array.isArray(events)) {
+      for (var i = 0; i < events.length; i++) {
+        var event = events[i];
+        if (!event || event.type !== 'checkin') {
+          continue;
+        }
+        var date =
+          typeof event.id === 'string' && event.id.indexOf('checkin:') === 0
+            ? event.id.slice('checkin:'.length)
+            : '';
+        if (isValidDateString(date)) {
+          days[date] = true;
+        }
+      }
+    }
+    var parts = today.split('-');
+    var cursor = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+    if (days[today] !== true) {
+      cursor.setDate(cursor.getDate() - 1);
+    }
+    var streak = 0;
+    while (days[todayString(cursor)] === true) {
+      streak += 1;
+      cursor.setDate(cursor.getDate() - 1);
+    }
+    return streak;
+  }
+
+  /**
+   * 签到：同一日期只记一次。
+   * @returns {{status: 'ok'|'done'|'invalid', events: Array, event?: Object}}
+   */
+  function checkIn(events, today, at) {
+    var list = Array.isArray(events) ? events : [];
+    if (!isValidDateString(today)) {
+      return { status: 'invalid', events: list };
+    }
+    if (isCheckedIn(list, today)) {
+      return { status: 'done', events: list };
+    }
+    var event = {
+      id: checkinEventId(today),
+      type: 'checkin',
+      amount: CHECKIN_POINTS,
+      at: typeof at === 'string' ? at : ''
+    };
+    return { status: 'ok', events: list.concat([event]), event: event };
+  }
+
+  /**
+   * 兑换皮肤：足额才记账，同一皮肤只记一次。
+   * @returns {{status: 'ok'|'owned'|'insufficient'|'invalid', events: Array, event?: Object}}
+   */
+  function redeemSkin(events, skin, at) {
+    var list = Array.isArray(events) ? events : [];
+    var value = normalizeSkin(skin);
+    if (value === '') {
+      return { status: 'invalid', events: list };
+    }
+    if (ownedSkins(list).indexOf(value) >= 0) {
+      return { status: 'owned', events: list };
+    }
+    var price = skinInfo(value).price;
+    if (pointsBalance(list) < price) {
+      return { status: 'insufficient', events: list };
+    }
+    var event = {
+      id: unlockEventId(value),
+      type: 'spend',
+      skin: value,
+      amount: -price,
+      at: typeof at === 'string' ? at : ''
+    };
+    return { status: 'ok', events: list.concat([event]), event: event };
   }
 
   /**
@@ -2845,6 +3114,21 @@
     sanitizeSkin: sanitizeSkin,
     loadSkin: loadSkin,
     saveSkin: saveSkin,
+    POINTS_STORAGE_KEY: POINTS_STORAGE_KEY,
+    POINTS_STORAGE_VERSION: POINTS_STORAGE_VERSION,
+    CHECKIN_POINTS: CHECKIN_POINTS,
+    checkinEventId: checkinEventId,
+    unlockEventId: unlockEventId,
+    sanitizePointsEvent: sanitizePointsEvent,
+    sanitizePoints: sanitizePoints,
+    loadPoints: loadPoints,
+    savePoints: savePoints,
+    pointsBalance: pointsBalance,
+    ownedSkins: ownedSkins,
+    isCheckedIn: isCheckedIn,
+    checkInStreak: checkInStreak,
+    checkIn: checkIn,
+    redeemSkin: redeemSkin,
     LANG_STORAGE_KEY: LANG_STORAGE_KEY,
     LANG_STORAGE_VERSION: LANG_STORAGE_VERSION,
     MESSAGES: MESSAGES,
