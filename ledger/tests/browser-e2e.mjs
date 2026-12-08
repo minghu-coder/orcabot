@@ -3065,7 +3065,10 @@ async function main() {
           desc: card.querySelector('.skin-option-desc').textContent,
           active: card.classList.contains('is-active'),
           pressed: card.getAttribute('aria-pressed'),
-          swatches: card.querySelectorAll('.skin-swatch span').length
+          swatches: card.querySelectorAll('.skin-swatch span').length,
+          state: (card.querySelector('.skin-option-state') || {}).textContent || '',
+          price: (card.querySelector('.skin-option-price') || {}).textContent || '',
+          locked: card.classList.contains('is-locked')
         })),
         skin: document.documentElement.dataset.skin || '',
         schemeMeta: document.querySelector('meta[name="color-scheme"]').content,
@@ -3098,7 +3101,60 @@ async function main() {
         skinView.skinStored === null,
       skinView.skin + '/' + skinView.bgVar + '/' + skinView.schemeMeta
     );
+    check(
+      '零积分时三款付费皮肤显示锁定与所需积分，墨夜免费可用',
+      skinView.cards.filter((card) => card.locked).map((card) => card.value).join(',') ===
+        'paper,matcha,sakura' &&
+        skinView.cards.find((card) => card.value === 'ink').locked === false &&
+        skinView.cards.find((card) => card.value === 'ink').state === '使用中' &&
+        skinView.cards.find((card) => card.value === 'paper').price === '需要 100 积分兑换' &&
+        skinView.cards.find((card) => card.value === 'matcha').price === '需要 200 积分兑换' &&
+        skinView.cards.find((card) => card.value === 'sakura').price === '需要 400 积分兑换' &&
+        skinView.cards.every((card) => card.active || card.state === ''),
+      skinView.cards.map((card) => card.value + ':' + card.price).join('|')
+    );
 
+    // 零积分点未解锁的皮肤：只提示所需积分，不切换、不记账。
+    await cdp.evaluate(`(() => {
+      document.querySelector('#skin-list .skin-option[data-skin-choice="paper"]').click();
+      return true;
+    })()`);
+    await delay(50);
+    const shopMiss = await cdp.evaluate(`(() => ({
+      skin: document.documentElement.dataset.skin || '',
+      toastVisible: !document.getElementById('toast').hidden,
+      toastText: document.getElementById('toast-message').textContent,
+      pointsStored: localStorage.getItem(window.LedgerCore.POINTS_STORAGE_KEY),
+      skinStored: localStorage.getItem(window.LedgerCore.SKIN_STORAGE_KEY)
+    }))()`);
+    check(
+      '积分不足时点击锁定皮肤只提示所需积分，不切换也不记账',
+      shopMiss.skin === 'ink' &&
+        shopMiss.toastVisible &&
+        shopMiss.toastText === '积分不足，需要 100 积分' &&
+        shopMiss.pointsStored === null &&
+        shopMiss.skinStored === null,
+      shopMiss.skin + '/' + shopMiss.toastText
+    );
+
+    // 用连续十天的签到事件攒够 100 分，再兑换「纸白」。
+    const seededCount = await cdp.evaluate(`(() => {
+      const events = [];
+      const push = (date) => {
+        events.push({ id: 'checkin:' + date, type: 'checkin', amount: 10, at: '' });
+      };
+      for (let day = 28; day <= 30; day += 1) push('2026-11-' + String(day).padStart(2, '0'));
+      for (let day = 1; day <= 7; day += 1) push('2026-12-' + String(day).padStart(2, '0'));
+      localStorage.setItem(window.LedgerCore.POINTS_STORAGE_KEY, JSON.stringify({ version: 1, events: events }));
+      return events.length;
+    })()`);
+    await reloadPage(cdp);
+    await openSettings(cdp);
+    await cdp.evaluate(`(() => {
+      document.getElementById('tab-skins').click();
+      return true;
+    })()`);
+    await delay(100);
     await cdp.evaluate(`(() => {
       document.querySelector('#skin-list .skin-option[data-skin-choice="paper"]').click();
       return true;
@@ -3115,6 +3171,15 @@ async function main() {
         activeValues: active.map((card) => card.dataset.skinChoice),
         activePressed: active.length === 1 ? active[0].getAttribute('aria-pressed') : '',
         skinStored: localStorage.getItem(window.LedgerCore.SKIN_STORAGE_KEY),
+        points: document.getElementById('points-balance').textContent,
+        pointsStored: localStorage.getItem(window.LedgerCore.POINTS_STORAGE_KEY),
+        cards: Array.from(document.querySelectorAll('#skin-list .skin-option')).map((card) => ({
+          value: card.dataset.skinChoice,
+          active: card.classList.contains('is-active'),
+          locked: card.classList.contains('is-locked'),
+          state: (card.querySelector('.skin-option-state') || {}).textContent || '',
+          price: (card.querySelector('.skin-option-price') || {}).textContent || ''
+        })),
         toastVisible: !document.getElementById('toast').hidden,
         toastText: document.getElementById('toast-message').textContent,
         entries: localStorage.getItem(window.LedgerCore.STORAGE_KEY),
@@ -3142,9 +3207,42 @@ async function main() {
       skinView.skinStored
     );
     check(
-      '切换皮肤给出即时提示',
-      skinView.toastVisible && skinView.toastText === '已切换皮肤为「纸白」',
+      '兑换皮肤给出解锁提示',
+      skinView.toastVisible && skinView.toastText === '已解锁皮肤「纸白」',
       skinView.toastText
+    );
+    const pointsAfterRedeem = JSON.parse(skinView.pointsStored || 'null');
+    const lastPointsEvent =
+      pointsAfterRedeem && Array.isArray(pointsAfterRedeem.events)
+        ? pointsAfterRedeem.events[pointsAfterRedeem.events.length - 1]
+        : null;
+    check(
+      '兑换扣掉 100 积分且只追加一条支出事件',
+      skinView.points === '0' &&
+        !!pointsAfterRedeem &&
+        pointsAfterRedeem.version === 1 &&
+        pointsAfterRedeem.events.length === seededCount + 1 &&
+        !!lastPointsEvent &&
+        lastPointsEvent.id === 'unlock:paper' &&
+        lastPointsEvent.type === 'spend' &&
+        lastPointsEvent.skin === 'paper' &&
+        lastPointsEvent.amount === -100 &&
+        typeof lastPointsEvent.at === 'string' &&
+        lastPointsEvent.at.length > 0,
+      skinView.points + '/' + JSON.stringify(lastPointsEvent)
+    );
+    check(
+      '兑换后纸白变为使用中，墨夜变为已拥有，其余付费皮肤仍锁定',
+      skinView.cards.find((card) => card.value === 'paper').active &&
+        skinView.cards.find((card) => card.value === 'paper').state === '使用中' &&
+        skinView.cards.find((card) => card.value === 'paper').price === '' &&
+        skinView.cards.find((card) => card.value === 'ink').state === '已拥有' &&
+        skinView.cards.find((card) => card.value === 'ink').locked === false &&
+        skinView.cards.find((card) => card.value === 'matcha').locked &&
+        skinView.cards.find((card) => card.value === 'matcha').price === '需要 200 积分兑换' &&
+        skinView.cards.find((card) => card.value === 'sakura').locked &&
+        skinView.cards.find((card) => card.value === 'sakura').state === '',
+      skinView.cards.map((card) => card.value + ':' + card.state + ':' + card.price).join('|')
     );
     check(
       '切换皮肤不影响账本数据与合计',
@@ -3163,6 +3261,7 @@ async function main() {
       themeMeta: document.querySelector('meta[name="theme-color"]').content,
       bgVar: getComputedStyle(document.documentElement).getPropertyValue('--bg').trim(),
       skinStored: localStorage.getItem(window.LedgerCore.SKIN_STORAGE_KEY),
+      pointsStored: localStorage.getItem(window.LedgerCore.POINTS_STORAGE_KEY),
       entries: localStorage.getItem(window.LedgerCore.STORAGE_KEY),
       total: document.getElementById('total-amount').textContent
     }))()`);
@@ -3180,6 +3279,56 @@ async function main() {
       skinView.entries === skinLedger.entries && skinView.total === skinLedger.total,
       skinView.total
     );
+    check(
+      '刷新后积分与已兑换皮肤保持不变',
+      skinView.pointsStored === JSON.stringify(pointsAfterRedeem),
+      skinView.pointsStored
+    );
+
+    // 英文界面下的商店文案：已拥有的纸白显示 Owned，未解锁的抹茶显示价签。
+    await cdp.evaluate(
+      `localStorage.setItem(window.LedgerCore.LANG_STORAGE_KEY, JSON.stringify({ version: 1, lang: 'en' })); true`
+    );
+    await reloadPage(cdp);
+    await openSettings(cdp);
+    await cdp.evaluate(`(() => {
+      document.getElementById('tab-skins').click();
+      return true;
+    })()`);
+    await delay(100);
+    await cdp.evaluate(`(() => {
+      document.querySelector('#skin-list .skin-option[data-skin-choice="ink"]').click();
+      return true;
+    })()`);
+    await delay(50);
+    const enShop = await cdp.evaluate(`(() => ({
+      skin: document.documentElement.dataset.skin || '',
+      cards: Array.from(document.querySelectorAll('#skin-list .skin-option')).map((card) => ({
+        value: card.dataset.skinChoice,
+        active: card.classList.contains('is-active'),
+        state: (card.querySelector('.skin-option-state') || {}).textContent || '',
+        price: (card.querySelector('.skin-option-price') || {}).textContent || ''
+      }))
+    }))()`);
+    check(
+      '英文界面显示 Owned 与解锁价签',
+      enShop.skin === 'ink' &&
+        enShop.cards.find((card) => card.value === 'ink').active &&
+        enShop.cards.find((card) => card.value === 'ink').state === 'In use' &&
+        enShop.cards.find((card) => card.value === 'paper').state === 'Owned' &&
+        enShop.cards.find((card) => card.value === 'paper').price === '' &&
+        enShop.cards.find((card) => card.value === 'matcha').price === 'Unlock for 200 points',
+      enShop.cards.map((card) => card.value + ':' + card.state + ':' + card.price).join('|')
+    );
+
+    // 换回已拥有的纸白（免费切换），并清掉语言设置，供后续首屏检查使用。
+    await cdp.evaluate(`(() => {
+      document.querySelector('#skin-list .skin-option[data-skin-choice="paper"]').click();
+      return true;
+    })()`);
+    await closeSettings(cdp);
+    await cdp.evaluate('localStorage.removeItem(window.LedgerCore.LANG_STORAGE_KEY); true');
+    await reloadPage(cdp);
 
     // 首屏无闪烁：在 document_start 截获 LedgerCore 的导出赋值，记录 core.js
     // 执行瞬间的 data-skin——该值只可能来自 <head> 内联脚本，且此刻 readyState 仍是 loading。
