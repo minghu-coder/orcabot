@@ -1582,6 +1582,37 @@
       'points.streak': '连续签到 {days} 天',
       'checkin.button': '签到 +{points}',
       'checkin.done': '今日已签到',
+      'points.tasks': '任务',
+      'tasks.title': '任务',
+      'tasks.hint': '完成任务后领取积分；领取记录写入积分日志，刷新后保留。',
+      'tasks.close': '关闭任务',
+      'tasks.progress': '{current}/{target}',
+      'tasks.claim': '领取 +{points}',
+      'tasks.status.active': '进行中',
+      'tasks.status.claimable': '可领取',
+      'tasks.status.claimed': '已领取',
+      'tasks.claimedToast': '已领取「{name}」+{points} 积分',
+      'tasks.reward': '+{points}',
+      'task.entry-10.name': '记账新秀',
+      'task.entry-10.description': '累计记录满 10 笔',
+      'task.entry-50.name': '记账达人',
+      'task.entry-50.description': '累计记录满 50 笔',
+      'task.entry-100.name': '百笔成就',
+      'task.entry-100.description': '累计记录满 100 笔',
+      'task.mood-10.name': '心情记录者',
+      'task.mood-10.description': '带心情的记录满 10 笔',
+      'task.weather-10.name': '天气观察员',
+      'task.weather-10.description': '带天气的记录满 10 笔',
+      'task.place-10.name': '地点打卡',
+      'task.place-10.description': '带地点的记录满 10 笔',
+      'task.checkin-7.name': '坚持签到',
+      'task.checkin-7.description': '最长连续签到满 7 天',
+      'task.category-all.name': '分类全勤',
+      'task.category-all.description': '每个分类至少记过 1 笔',
+      'task.bookkeeper-2.name': '双人账本',
+      'task.bookkeeper-2.description': '至少 2 个记账人各有记录',
+      'task.weekend.name': '周末记账',
+      'task.weekend.description': '周六、周日各记过 1 笔',
       'shop.locked': '需要 {price} 积分兑换',
       'shop.owned': '已拥有',
       'lang.listLabel': '语言列表',
@@ -1763,6 +1794,38 @@
       'points.streak': '{days}-day check-in streak',
       'checkin.button': 'Check in +{points}',
       'checkin.done': 'Checked in today',
+      'points.tasks': 'Tasks',
+      'tasks.title': 'Tasks',
+      'tasks.hint':
+        'Claim points when a task is complete. Claims go into the points log and survive a refresh.',
+      'tasks.close': 'Close tasks',
+      'tasks.progress': '{current}/{target}',
+      'tasks.claim': 'Claim +{points}',
+      'tasks.status.active': 'In progress',
+      'tasks.status.claimable': 'Ready to claim',
+      'tasks.status.claimed': 'Claimed',
+      'tasks.claimedToast': 'Claimed "{name}" +{points} points',
+      'tasks.reward': '+{points}',
+      'task.entry-10.name': 'Entry rookie',
+      'task.entry-10.description': 'Record 10 entries in total',
+      'task.entry-50.name': 'Entry expert',
+      'task.entry-50.description': 'Record 50 entries in total',
+      'task.entry-100.name': 'Century club',
+      'task.entry-100.description': 'Record 100 entries in total',
+      'task.mood-10.name': 'Mood tracker',
+      'task.mood-10.description': 'Record 10 entries with a mood',
+      'task.weather-10.name': 'Weather watcher',
+      'task.weather-10.description': 'Record 10 entries with weather',
+      'task.place-10.name': 'Place check-in',
+      'task.place-10.description': 'Record 10 entries with a place',
+      'task.checkin-7.name': 'Streak keeper',
+      'task.checkin-7.description': 'Reach a 7-day check-in streak',
+      'task.category-all.name': 'Category sweep',
+      'task.category-all.description': 'Record at least one entry in every category',
+      'task.bookkeeper-2.name': 'Two keepers',
+      'task.bookkeeper-2.description': 'Have entries from at least 2 bookkeepers',
+      'task.weekend.name': 'Weekend ledger',
+      'task.weekend.description': 'Record an entry on both Saturday and Sunday',
       'shop.locked': 'Unlock for {price} points',
       'shop.owned': 'Owned',
       'lang.listLabel': 'Language list',
@@ -2333,6 +2396,13 @@
       }
       return { id: id, type: 'spend', skin: skin, amount: -price, at: at };
     }
+    if (raw.type === 'task') {
+      var task = taskInfo(raw.task);
+      if (!task || raw.amount !== task.reward) {
+        return null;
+      }
+      return { id: id, type: 'task', task: task.id, amount: task.reward, at: at };
+    }
     return null;
   }
 
@@ -2523,6 +2593,218 @@
       type: 'spend',
       skin: value,
       amount: -price,
+      at: typeof at === 'string' ? at : ''
+    };
+    return { status: 'ok', events: list.concat([event]), event: event };
+  }
+
+  var TASKS = Object.freeze([
+    Object.freeze({ id: 'entry-10', metric: 'entries', target: 10, reward: 10 }),
+    Object.freeze({ id: 'entry-50', metric: 'entries', target: 50, reward: 30 }),
+    Object.freeze({ id: 'entry-100', metric: 'entries', target: 100, reward: 60 }),
+    Object.freeze({ id: 'mood-10', metric: 'mood', target: 10, reward: 15 }),
+    Object.freeze({ id: 'weather-10', metric: 'weather', target: 10, reward: 15 }),
+    Object.freeze({ id: 'place-10', metric: 'place', target: 10, reward: 15 }),
+    Object.freeze({ id: 'checkin-7', metric: 'checkin-streak', target: 7, reward: 30 }),
+    Object.freeze({ id: 'category-all', metric: 'categories', target: 0, reward: 20 }),
+    Object.freeze({ id: 'bookkeeper-2', metric: 'bookkeepers', target: 2, reward: 10 }),
+    Object.freeze({ id: 'weekend', metric: 'weekend', target: 2, reward: 10 })
+  ]);
+  var TASK_VALUES = Object.freeze(
+    TASKS.map(function (task) {
+      return task.id;
+    })
+  );
+
+  function taskInfo(id) {
+    if (typeof id !== 'string' || id === '') {
+      return null;
+    }
+    for (var i = 0; i < TASKS.length; i++) {
+      if (TASKS[i].id === id) {
+        return TASKS[i];
+      }
+    }
+    return null;
+  }
+
+  function taskEventId(taskId) {
+    return 'task:' + taskId;
+  }
+
+  function dayNumber(date) {
+    var parts = date.split('-');
+    return Math.floor(
+      Date.UTC(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2])) / 86400000
+    );
+  }
+
+  /**
+   * 最长连续签到天数：只看事件 id 里带合法日期的 checkin 事件，与“今天”无关。
+   */
+  function longestCheckInStreak(events) {
+    var days = Object.create(null);
+    if (Array.isArray(events)) {
+      for (var i = 0; i < events.length; i++) {
+        var event = events[i];
+        if (!event || event.type !== 'checkin') {
+          continue;
+        }
+        var date =
+          typeof event.id === 'string' && event.id.indexOf('checkin:') === 0
+            ? event.id.slice('checkin:'.length)
+            : '';
+        if (isValidDateString(date)) {
+          days[date] = true;
+        }
+      }
+    }
+    var dates = Object.keys(days).sort();
+    var best = 0;
+    var run = 0;
+    var previous = null;
+    for (var j = 0; j < dates.length; j++) {
+      var current = dayNumber(dates[j]);
+      run = previous !== null && current === previous + 1 ? run + 1 : 1;
+      if (run > best) {
+        best = run;
+      }
+      previous = current;
+    }
+    return best;
+  }
+
+  function measureTask(task, entries, categories, events) {
+    var i;
+    if (task.metric === 'categories') {
+      var used = Object.create(null);
+      for (i = 0; i < entries.length; i++) {
+        var entry = entries[i];
+        if (entry && typeof entry.category === 'string' && entry.category !== '') {
+          used[categoryKey(entry.category)] = true;
+        }
+      }
+      var covered = 0;
+      for (i = 0; i < categories.length; i++) {
+        if (used[categoryKey(categories[i])] === true) {
+          covered += 1;
+        }
+      }
+      return { current: covered, target: categories.length };
+    }
+    if (task.metric === 'bookkeepers') {
+      var names = Object.create(null);
+      for (i = 0; i < entries.length; i++) {
+        var name = bookkeeperKey(entries[i] && entries[i].bookkeeper);
+        if (name !== '') {
+          names[name] = true;
+        }
+      }
+      return { current: Object.keys(names).length, target: task.target };
+    }
+    if (task.metric === 'weekend') {
+      var saturday = false;
+      var sunday = false;
+      for (i = 0; i < entries.length; i++) {
+        var record = entries[i];
+        if (!record || !isValidDateString(record.date)) {
+          continue;
+        }
+        var parts = record.date.split('-');
+        var weekDay = new Date(
+          Date.UTC(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]))
+        ).getUTCDay();
+        if (weekDay === 6) {
+          saturday = true;
+        } else if (weekDay === 0) {
+          sunday = true;
+        }
+      }
+      return { current: (saturday ? 1 : 0) + (sunday ? 1 : 0), target: 2 };
+    }
+    if (task.metric === 'checkin-streak') {
+      return { current: longestCheckInStreak(events), target: task.target };
+    }
+    var count = 0;
+    for (i = 0; i < entries.length; i++) {
+      var item = entries[i];
+      if (!item) {
+        continue;
+      }
+      if (task.metric === 'entries') {
+        count += 1;
+      } else if (task.metric === 'mood' && normalizeMood(item.mood) !== '') {
+        count += 1;
+      } else if (task.metric === 'weather' && normalizeWeather(item.weather) !== '') {
+        count += 1;
+      } else if (task.metric === 'place' && normalizePlace(item.place) !== '') {
+        count += 1;
+      }
+    }
+    return { current: count, target: task.target };
+  }
+
+  /**
+   * 10 个任务的当前状态：进度、是否完成、是否已领取。
+   * @param {Array} entries
+   * @param {Array} categories 当前分类配置
+   * @param {Array} events 积分事件日志
+   * @returns {Array<{id: string, reward: number, current: number, target: number,
+   *                  complete: boolean, claimed: boolean}>}
+   */
+  function taskStatus(entries, categories, events) {
+    var entryList = Array.isArray(entries) ? entries : [];
+    var categoryList = Array.isArray(categories) ? categories : [];
+    var eventList = Array.isArray(events) ? events : [];
+    var claimed = Object.create(null);
+    for (var i = 0; i < eventList.length; i++) {
+      var event = eventList[i];
+      if (event && event.type === 'task' && taskInfo(event.task)) {
+        claimed[event.task] = true;
+      }
+    }
+    return TASKS.map(function (task) {
+      var measure = measureTask(task, entryList, categoryList, eventList);
+      return {
+        id: task.id,
+        reward: task.reward,
+        current: measure.current,
+        target: measure.target,
+        complete: measure.target > 0 && measure.current >= measure.target,
+        claimed: claimed[task.id] === true
+      };
+    });
+  }
+
+  /**
+   * 领取任务奖励：只有已完成且未领取的任务才追加 task 事件。
+   * @returns {{status: 'ok'|'locked'|'claimed'|'invalid', events: Array, event?: Object}}
+   */
+  function claimTask(entries, categories, events, taskId, at) {
+    var list = Array.isArray(events) ? events : [];
+    var task = taskInfo(taskId);
+    if (!task) {
+      return { status: 'invalid', events: list };
+    }
+    var status = null;
+    var all = taskStatus(entries, categories, list);
+    for (var i = 0; i < all.length; i++) {
+      if (all[i].id === task.id) {
+        status = all[i];
+        break;
+      }
+    }
+    if (!status || !status.complete) {
+      return { status: 'locked', events: list };
+    }
+    if (status.claimed) {
+      return { status: 'claimed', events: list };
+    }
+    var event = {
+      id: taskEventId(task.id),
+      type: 'task',
+      task: task.id,
+      amount: task.reward,
       at: typeof at === 'string' ? at : ''
     };
     return { status: 'ok', events: list.concat([event]), event: event };
@@ -3129,6 +3411,13 @@
     checkInStreak: checkInStreak,
     checkIn: checkIn,
     redeemSkin: redeemSkin,
+    TASKS: TASKS,
+    TASK_VALUES: TASK_VALUES,
+    taskInfo: taskInfo,
+    taskEventId: taskEventId,
+    taskStatus: taskStatus,
+    claimTask: claimTask,
+    longestCheckInStreak: longestCheckInStreak,
     LANG_STORAGE_KEY: LANG_STORAGE_KEY,
     LANG_STORAGE_VERSION: LANG_STORAGE_VERSION,
     MESSAGES: MESSAGES,
