@@ -591,6 +591,13 @@ test('年度冲刺：同年 99 笔不完成、100 笔完成，跨年不合并', 
   status = statusOf(Core.taskStatus(split, CATEGORIES, []), 'year-100');
   assert.equal(status.current, 60);
   assert.equal(status.complete, false);
+
+  const crossMonth = entries(50, { date: '2026-01-15' }).concat(
+    entries(50, { date: '2026-02-15' })
+  );
+  status = statusOf(Core.taskStatus(crossMonth, CATEGORIES, []), 'year-100');
+  assert.equal(status.current, 100);
+  assert.equal(status.complete, true);
 });
 
 test('记账连击：连续 6 天不完成、7 天完成，断档重计', () => {
@@ -655,6 +662,25 @@ test('单日五笔：同一天 4 笔不完成、5 笔完成，跨天不合并', 
   status = statusOf(Core.taskStatus(spread, CATEGORIES, []), 'day-5');
   assert.equal(status.current, 1);
   assert.equal(status.complete, false);
+});
+
+test('单日五笔领取幂等：同一天 5 笔领取 +20，重复领取不追加', () => {
+  const five = entries(5, { date: '2026-12-08' });
+  const first = Core.claimTask(five, CATEGORIES, [], 'day-5', '2026-12-08T00:00:00.000Z');
+  assert.equal(first.status, 'ok');
+  assert.deepEqual(first.event, {
+    id: 'task:day-5',
+    type: 'task',
+    task: 'day-5',
+    amount: 20,
+    at: '2026-12-08T00:00:00.000Z'
+  });
+  assert.equal(Core.pointsBalance(first.events), 20);
+
+  const again = Core.claimTask(five, CATEGORIES, first.events, 'day-5', '2026-12-09T00:00:00.000Z');
+  assert.equal(again.status, 'claimed');
+  assert.deepEqual(again.events, first.events);
+  assert.equal(Core.pointsBalance(again.events), 20);
 });
 
 test('新增任务 weekday-all 的领取幂等与 task 事件清洗生效', () => {
