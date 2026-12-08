@@ -317,7 +317,13 @@ class Context {
   }
 
   async tab(name) {
-    const ids = { categories: 'tab-categories', bookkeepers: 'tab-bookkeepers', skins: 'tab-skins', lang: 'tab-lang' };
+    const ids = {
+      categories: 'tab-categories',
+      bookkeepers: 'tab-bookkeepers',
+      tasks: 'tab-tasks',
+      skins: 'tab-skins',
+      lang: 'tab-lang'
+    };
     const id = ids[name];
     if (!id) {
       throw new Error('未知设置页签：' + name);

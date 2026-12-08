@@ -3132,7 +3132,7 @@ async function main() {
       shopMiss.skin === 'ink' &&
         shopMiss.toastVisible &&
         shopMiss.toastText === '积分不足，需要 100 积分' &&
-        shopMiss.pointsStored === null &&
+        (shopMiss.pointsStored === null || shopMiss.pointsStored.indexOf('unlock:paper') === -1) &&
         shopMiss.skinStored === null,
       shopMiss.skin + '/' + shopMiss.toastText
     );
@@ -3218,10 +3218,11 @@ async function main() {
         : null;
     check(
       '兑换扣掉 100 积分且只追加一条支出事件',
-      skinView.points === '0' &&
+      // 种下的签到日志刷新后会先补发已有的 first-entry 任务奖励（+5），再兑换扣 100。
+      skinView.points === '5' &&
         !!pointsAfterRedeem &&
         pointsAfterRedeem.version === 1 &&
-        pointsAfterRedeem.events.length === seededCount + 1 &&
+        pointsAfterRedeem.events.length === seededCount + 2 &&
         !!lastPointsEvent &&
         lastPointsEvent.id === 'unlock:paper' &&
         lastPointsEvent.type === 'spend' &&
@@ -3511,14 +3512,14 @@ async function main() {
       };
     })()`);
     check(
-      '设置里有四个页签，「语言」显示两张语言卡片且默认中文',
+      '设置里有五个页签，「语言」显示两张语言卡片且默认中文',
       langView.panelVisible &&
         langView.categoryPanelHidden &&
         langView.skinPanelHidden &&
         langView.tabActive &&
         langView.tabAria === 'true' &&
-        langView.tabCount === 4 &&
-        langView.tabTexts.join(',') === '分类,记账人,皮肤,语言' &&
+        langView.tabCount === 5 &&
+        langView.tabTexts.join(',') === '分类,记账人,任务,皮肤,语言' &&
         langView.cards.map((card) => card.value).join(',') === 'zh,en' &&
         langView.cards.map((card) => card.label).join(',') === '中文,English' &&
         langView.cards.every((card) => card.desc.length > 0) &&
@@ -3863,11 +3864,8 @@ async function main() {
     await cdp.send('Emulation.clearDeviceMetricsOverride');
 
     // ---------- 签到与积分 ----------
-    await cdp.evaluate(`(() => {
-      localStorage.removeItem(window.LedgerCore.LANG_STORAGE_KEY);
-      localStorage.removeItem(window.LedgerCore.POINTS_STORAGE_KEY);
-      return true;
-    })()`);
+    // 任务系统会在加载时按已有记录补发奖励；签到场景需要一份真正空的账本。
+    await cdp.evaluate('localStorage.clear(); true');
     await reloadPage(cdp);
     const checkinBefore = await snapshot(cdp);
     check(
@@ -3993,6 +3991,152 @@ async function main() {
         streak: checkinEnglish.checkinStreak
       })
     );
+
+    // ---------- 任务成就 ----------
+    const readTaskView = () =>
+      cdp.evaluate(`(() => {
+        const rows = Array.from(document.querySelectorAll('#task-list .task-row'));
+        const rowOf = (id) => {
+          const row = rows.find((node) => node.dataset.task === id);
+          if (!row) return null;
+          const fill = row.querySelector('.task-progress-fill');
+          return {
+            id: row.dataset.task,
+            name: (row.querySelector('.task-name') || {}).textContent || '',
+            desc: (row.querySelector('.task-desc') || {}).textContent || '',
+            reward: (row.querySelector('.task-reward') || {}).textContent || '',
+            progress: (row.querySelector('.task-progress-text') || {}).textContent || '',
+            badge: (row.querySelector('.task-badge') || {}).textContent || '',
+            fillWidth: fill ? fill.style.width : '',
+            done: row.classList.contains('is-done')
+          };
+        };
+        return {
+          tabActive: document.getElementById('tab-tasks').classList.contains('is-active'),
+          tabAria: document.getElementById('tab-tasks').getAttribute('aria-selected'),
+          panelVisible: !document.getElementById('task-panel').hidden,
+          categoriesPanelHidden: document.getElementById('category-panel').hidden,
+          title: document.getElementById('settings-title').textContent,
+          hint: document.getElementById('settings-hint').textContent,
+          rows: rows.map((row) => rowOf(row.dataset.task)),
+          first: rowOf('first-entry'),
+          points: document.getElementById('points-balance').textContent,
+          pointsStored: localStorage.getItem(window.LedgerCore.POINTS_STORAGE_KEY)
+        };
+      })()`);
+
+    await cdp.evaluate('localStorage.clear(); true');
+    await reloadPage(cdp);
+    await openSettings(cdp);
+    await cdp.evaluate(`(() => {
+      document.getElementById('tab-tasks').click();
+      return true;
+    })()`);
+    await delay(100);
+    let taskView = await readTaskView();
+    check(
+      '任务页签位于记账人与皮肤之间，列出固定 10 个任务',
+      taskView.tabActive &&
+        taskView.tabAria === 'true' &&
+        taskView.panelVisible &&
+        taskView.categoriesPanelHidden &&
+        taskView.title === '任务成就' &&
+        taskView.hint === '完成任务自动获得积分，每个任务只奖励一次。' &&
+        taskView.rows.map((row) => row.id).join(',') ===
+          'first-entry,entries-10,entries-50,entries-100,days-3,streak-7,categories-3,categories-5,notes-5,moods-5',
+      JSON.stringify(taskView.rows.map((row) => row.id)) + '/' + taskView.title
+    );
+    check(
+      '空账本里任务均未完成，第一笔账显示 0/1 与 +5 积分',
+      taskView.rows.length === 10 &&
+        taskView.rows.every((row) => !row.done && row.badge === '') &&
+        taskView.first.name === '第一笔账' &&
+        taskView.first.desc === '记下第一笔支出' &&
+        taskView.first.reward === '+5 积分' &&
+        taskView.first.progress === '0/1' &&
+        taskView.first.fillWidth === '0%' &&
+        taskView.points === '0' &&
+        taskView.pointsStored === null,
+      JSON.stringify(taskView.first) + '/' + taskView.points
+    );
+
+    await closeSettings(cdp);
+    await addEntry(cdp, '12.00', '餐饮', '午饭');
+    await delay(100);
+    const taskAwarded = await cdp.evaluate(`(() => {
+      const stored = JSON.parse(localStorage.getItem(window.LedgerCore.POINTS_STORAGE_KEY) || 'null');
+      return {
+        points: document.getElementById('points-balance').textContent,
+        toastVisible: !document.getElementById('toast').hidden,
+        toastText: document.getElementById('toast-message').textContent,
+        events: stored && stored.events
+      };
+    })()`);
+    check(
+      '记一笔后自动完成任务：余额 +5，toast 报任务完成',
+      taskAwarded.points === '5' &&
+        taskAwarded.toastVisible &&
+        taskAwarded.toastText === '任务完成：第一笔账，+5 积分' &&
+        Array.isArray(taskAwarded.events) &&
+        taskAwarded.events.length === 1 &&
+        taskAwarded.events[0].id === 'task:first-entry' &&
+        taskAwarded.events[0].type === 'task' &&
+        taskAwarded.events[0].task === 'first-entry' &&
+        taskAwarded.events[0].amount === 5 &&
+        typeof taskAwarded.events[0].at === 'string' &&
+        taskAwarded.events[0].at.length > 0,
+      taskAwarded.points + '/' + taskAwarded.toastText + '/' + JSON.stringify(taskAwarded.events)
+    );
+
+    await openSettings(cdp);
+    await cdp.evaluate(`(() => {
+      document.getElementById('tab-tasks').click();
+      return true;
+    })()`);
+    await delay(100);
+    taskView = await readTaskView();
+    check(
+      '任务面板把第一笔账标为已完成，进度封顶 1/1',
+      taskView.first.done &&
+        taskView.first.badge === '已完成' &&
+        taskView.first.progress === '1/1' &&
+        taskView.first.fillWidth === '100%' &&
+        taskView.rows.filter((row) => row.done).length === 1,
+      JSON.stringify(taskView.first)
+    );
+
+    await closeSettings(cdp);
+    await reloadPage(cdp);
+    const taskReloaded = await cdp.evaluate(`(() => {
+      const stored = JSON.parse(localStorage.getItem(window.LedgerCore.POINTS_STORAGE_KEY) || 'null');
+      return {
+        points: document.getElementById('points-balance').textContent,
+        events: stored && stored.events,
+        bannerVisible: !document.getElementById('banner').hidden
+      };
+    })()`);
+    check(
+      '刷新后任务奖励保留，日志里没有重复任务事件',
+      taskReloaded.points === '5' &&
+        Array.isArray(taskReloaded.events) &&
+        taskReloaded.events.length === 1 &&
+        taskReloaded.events[0].id === 'task:first-entry' &&
+        !taskReloaded.bannerVisible,
+      taskReloaded.points + '/' + JSON.stringify(taskReloaded.events)
+    );
+    await openSettings(cdp);
+    await cdp.evaluate(`(() => {
+      document.getElementById('tab-tasks').click();
+      return true;
+    })()`);
+    await delay(100);
+    taskView = await readTaskView();
+    check(
+      '刷新后第一笔账仍显示已完成',
+      taskView.first.done && taskView.first.progress === '1/1' && taskView.first.badge === '已完成',
+      JSON.stringify(taskView.first)
+    );
+    await closeSettings(cdp);
 
     await cdp.evaluate(`(() => {
       localStorage.removeItem(window.LedgerCore.LANG_STORAGE_KEY);
