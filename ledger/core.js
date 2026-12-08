@@ -1635,6 +1635,16 @@
       'task.shop-1.description': '兑换过至少 1 个付费皮肤',
       'task.checkin-100.name': '百日签到',
       'task.checkin-100.description': '不同日期累计签到满 100 天',
+      'task.checkin-3.name': '签到起步',
+      'task.checkin-3.description': '最长连续签到满 3 天',
+      'task.checkin-21.name': '三周坚持',
+      'task.checkin-21.description': '最长连续签到满 21 天',
+      'task.checkin-50.name': '累计签到 50 天',
+      'task.checkin-50.description': '不同日期累计签到满 50 天',
+      'task.checkin-month-20.name': '月度全勤',
+      'task.checkin-month-20.description': '同一自然月签到满 20 天',
+      'task.checkin-weekend.name': '周末签到',
+      'task.checkin-weekend.description': '周六、周日都签到过',
       'task.place-kinds-10.name': '走遍十地',
       'task.place-kinds-10.description': '记录过 10 个不同地点',
       'task.streak-14.name': '签到半月',
@@ -1911,6 +1921,16 @@
       'task.shop-1.description': 'Unlock at least one paid skin',
       'task.checkin-100.name': 'Hundred check-ins',
       'task.checkin-100.description': 'Check in on 100 different days',
+      'task.checkin-3.name': 'Check-in start',
+      'task.checkin-3.description': 'Reach a 3-day check-in streak',
+      'task.checkin-21.name': 'Three-week habit',
+      'task.checkin-21.description': 'Reach a 21-day check-in streak',
+      'task.checkin-50.name': '50 check-in days',
+      'task.checkin-50.description': 'Check in on 50 different days',
+      'task.checkin-month-20.name': 'Monthly check-in',
+      'task.checkin-month-20.description': 'Check in on 20 different days in one month',
+      'task.checkin-weekend.name': 'Weekend check-in',
+      'task.checkin-weekend.description': 'Check in on both a Saturday and a Sunday',
       'task.place-kinds-10.name': 'Ten places',
       'task.place-kinds-10.description': 'Record 10 different places',
       'task.streak-14.name': 'Two-week streak',
@@ -2941,7 +2961,12 @@
     Object.freeze({ id: 'year-100', metric: 'same-year', target: 100, reward: 60 }),
     Object.freeze({ id: 'streak-entries-7', metric: 'entry-streak', target: 7, reward: 30 }),
     Object.freeze({ id: 'bookkeeper-3', metric: 'bookkeepers', target: 3, reward: 20 }),
-    Object.freeze({ id: 'day-5', metric: 'same-day', target: 5, reward: 20 })
+    Object.freeze({ id: 'day-5', metric: 'same-day', target: 5, reward: 20 }),
+    Object.freeze({ id: 'checkin-3', metric: 'checkin-streak', target: 3, reward: 10 }),
+    Object.freeze({ id: 'checkin-21', metric: 'checkin-streak', target: 21, reward: 80 }),
+    Object.freeze({ id: 'checkin-50', metric: 'checkin-days', target: 50, reward: 40 }),
+    Object.freeze({ id: 'checkin-month-20', metric: 'checkin-month', target: 20, reward: 30 }),
+    Object.freeze({ id: 'checkin-weekend', metric: 'checkin-weekend', target: 2, reward: 15 })
   ]);
   var TASK_VALUES = Object.freeze(
     TASKS.map(function (task) {
@@ -3162,6 +3187,39 @@
     }
     if (task.metric === 'checkin-days') {
       return { current: checkInDays(events).length, target: task.target };
+    }
+    if (task.metric === 'checkin-month') {
+      var checkinDates = checkInDays(events);
+      var months = Object.create(null);
+      for (i = 0; i < checkinDates.length; i++) {
+        var monthKey = checkinDates[i].slice(0, 7);
+        months[monthKey] = (months[monthKey] || 0) + 1;
+      }
+      var mostInMonth = 0;
+      var monthKeys = Object.keys(months);
+      for (i = 0; i < monthKeys.length; i++) {
+        if (months[monthKeys[i]] > mostInMonth) {
+          mostInMonth = months[monthKeys[i]];
+        }
+      }
+      return { current: mostInMonth, target: task.target };
+    }
+    if (task.metric === 'checkin-weekend') {
+      var weekendDays = checkInDays(events);
+      var checkedSaturday = false;
+      var checkedSunday = false;
+      for (i = 0; i < weekendDays.length; i++) {
+        var weekday = (dayNumber(weekendDays[i]) + 4) % 7;
+        if (weekday === 6) {
+          checkedSaturday = true;
+        } else if (weekday === 0) {
+          checkedSunday = true;
+        }
+      }
+      return {
+        current: (checkedSaturday ? 1 : 0) + (checkedSunday ? 1 : 0),
+        target: 2
+      };
     }
     if (task.metric === 'owned-skins') {
       return { current: ownedSkins(events).length - 1, target: task.target };
