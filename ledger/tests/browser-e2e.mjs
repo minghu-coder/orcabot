@@ -4060,13 +4060,13 @@ async function main() {
     const tasksView = await snapshot(cdp);
     const taskOf = (view, id) => view.tasks.find((task) => task.id === id);
     check(
-      '任务入口打开面板，固定展示 10 个任务',
+      '任务入口打开面板，固定展示 20 个任务',
       tasksView.tasksVisible &&
         tasksView.tasksButtonText === '任务' &&
         tasksView.tasksTitle === '任务' &&
-        tasksView.tasks.length === 10 &&
+        tasksView.tasks.length === 20 &&
         tasksView.tasks.map((task) => task.id).join(',') ===
-          'entry-10,entry-50,entry-100,mood-10,weather-10,place-10,checkin-7,category-all,bookkeeper-2,weekend',
+          'entry-10,entry-50,entry-100,mood-10,weather-10,place-10,checkin-7,category-all,bookkeeper-2,weekend,note-10,big-100,day-3,month-30,days-30,mood-all,weather-all,category-20,checkin-30,shop-1',
       JSON.stringify({ visible: tasksView.tasksVisible, count: tasksView.tasks.length })
     );
     check(
@@ -4081,14 +4081,29 @@ async function main() {
         taskOf(tasksView, 'checkin-7').progress === '7/7' &&
         taskOf(tasksView, 'category-all').progress === '6/6' &&
         taskOf(tasksView, 'bookkeeper-2').progress === '2/2' &&
-        taskOf(tasksView, 'weekend').progress === '2/2',
+        taskOf(tasksView, 'weekend').progress === '2/2' &&
+        taskOf(tasksView, 'note-10').progress === '10/10' &&
+        taskOf(tasksView, 'big-100').progress === '0/1' &&
+        taskOf(tasksView, 'day-3').progress === '3/3' &&
+        taskOf(tasksView, 'month-30').progress === '10/30' &&
+        taskOf(tasksView, 'days-30').progress === '6/30' &&
+        taskOf(tasksView, 'mood-all').progress === '1/4' &&
+        taskOf(tasksView, 'weather-all').progress === '1/5' &&
+        taskOf(tasksView, 'category-20').progress === '2/20' &&
+        taskOf(tasksView, 'checkin-30').progress === '7/30' &&
+        taskOf(tasksView, 'shop-1').progress === '0/1',
       JSON.stringify(tasksView.tasks.map((task) => task.id + ':' + task.progress + ':' + task.status))
     );
     check(
       '完成任务显示领取按钮与奖励，未完成不显示',
       taskOf(tasksView, 'entry-10').claimable &&
         taskOf(tasksView, 'entry-10').claimLabel === '领取 +10' &&
+        taskOf(tasksView, 'note-10').claimable &&
+        taskOf(tasksView, 'note-10').claimLabel === '领取 +15' &&
+        taskOf(tasksView, 'day-3').claimable &&
+        taskOf(tasksView, 'day-3').claimLabel === '领取 +10' &&
         !taskOf(tasksView, 'entry-50').claimable &&
+        !taskOf(tasksView, 'big-100').claimable &&
         tasksView.pointsBalance === '70',
       JSON.stringify({
         claim: taskOf(tasksView, 'entry-10').claimLabel,
@@ -4123,6 +4138,32 @@ async function main() {
       JSON.stringify(taskOf(claimedView, 'entry-10'))
     );
 
+    await cdp.evaluate(
+      "(() => { document.querySelector('#task-list .task-item[data-task-id=\"note-10\"] button[data-action=\"claim\"]').click(); return true; })()"
+    );
+    const newClaimView = await snapshot(cdp);
+    const newClaimEvents = JSON.parse(newClaimView.pointsStored).events;
+    const newClaimEvent = newClaimEvents[newClaimEvents.length - 1];
+    check(
+      '新增任务领取加分并写入确定性 task 事件',
+      newClaimView.pointsBalance === '95' &&
+        newClaimView.toastVisible &&
+        newClaimView.toastText === '已领取「备注习惯」+15 积分' &&
+        newClaimEvents.length === 9 &&
+        newClaimEvent.id === 'task:note-10' &&
+        newClaimEvent.type === 'task' &&
+        newClaimEvent.task === 'note-10' &&
+        newClaimEvent.amount === 15,
+      JSON.stringify({ balance: newClaimView.pointsBalance, event: newClaimEvent })
+    );
+    check(
+      '新增任务领取后状态变为已领取',
+      taskOf(newClaimView, 'note-10').claimed &&
+        taskOf(newClaimView, 'note-10').status === '已领取' &&
+        !taskOf(newClaimView, 'note-10').claimable,
+      JSON.stringify(taskOf(newClaimView, 'note-10'))
+    );
+
     const repeatClaim = await cdp.evaluate(`(() => {
       const Core = window.LedgerCore;
       const entries = JSON.parse(localStorage.getItem(Core.STORAGE_KEY)).entries;
@@ -4133,7 +4174,7 @@ async function main() {
     })()`);
     check(
       '重复领取无效：状态为已领取且事件数不变',
-      repeatClaim.status === 'claimed' && repeatClaim.count === 8,
+      repeatClaim.status === 'claimed' && repeatClaim.count === 9,
       JSON.stringify(repeatClaim)
     );
 
@@ -4142,10 +4183,13 @@ async function main() {
     const tasksReloaded = await snapshot(cdp);
     check(
       '刷新后领取结果与积分余额保留',
-      tasksReloaded.pointsBalance === '80' &&
+      tasksReloaded.pointsBalance === '95' &&
         taskOf(tasksReloaded, 'entry-10').claimed &&
         taskOf(tasksReloaded, 'entry-10').status === '已领取' &&
-        !taskOf(tasksReloaded, 'entry-10').claimable,
+        !taskOf(tasksReloaded, 'entry-10').claimable &&
+        taskOf(tasksReloaded, 'note-10').claimed &&
+        taskOf(tasksReloaded, 'note-10').status === '已领取' &&
+        !taskOf(tasksReloaded, 'note-10').claimable,
       JSON.stringify({
         balance: tasksReloaded.pointsBalance,
         status: taskOf(tasksReloaded, 'entry-10').status
@@ -4166,6 +4210,10 @@ async function main() {
         tasksEnglish.tasksTitle === 'Tasks' &&
         taskOf(tasksEnglish, 'entry-10').name === 'Entry rookie' &&
         taskOf(tasksEnglish, 'entry-10').status === 'Claimed' &&
+        taskOf(tasksEnglish, 'note-10').name === 'Note habit' &&
+        taskOf(tasksEnglish, 'note-10').status === 'Claimed' &&
+        taskOf(tasksEnglish, 'day-3').status === 'Ready to claim' &&
+        taskOf(tasksEnglish, 'day-3').claimLabel === 'Claim +10' &&
         taskOf(tasksEnglish, 'mood-10').status === 'Ready to claim' &&
         taskOf(tasksEnglish, 'mood-10').claimLabel === 'Claim +15',
       JSON.stringify({
@@ -4183,18 +4231,22 @@ async function main() {
     });
     const tasksMobile = await cdp.evaluate(`(() => {
       const item = document.querySelector('#task-list .task-item');
+      const dialog = document.getElementById('tasks-dialog');
       return {
         visible: !document.getElementById('tasks-backdrop').hidden,
         viewport: window.innerWidth,
         scrollWidth: document.documentElement.scrollWidth,
-        itemWidth: item ? Math.round(item.getBoundingClientRect().width) : 0
+        itemWidth: item ? Math.round(item.getBoundingClientRect().width) : 0,
+        dialogScrolls: dialog.scrollHeight > dialog.clientHeight,
+        dialogHeight: dialog.clientHeight
       };
     })()`);
     check(
-      '#tasks 420px 移动端任务面板可用且无横向溢出',
+      '#tasks 420px 移动端任务面板可用、面板内滚动且无横向溢出',
       tasksMobile.visible &&
         tasksMobile.viewport <= 420 &&
         tasksMobile.itemWidth > 0 &&
+        tasksMobile.dialogScrolls &&
         tasksMobile.scrollWidth <= 421,
       JSON.stringify(tasksMobile)
     );
