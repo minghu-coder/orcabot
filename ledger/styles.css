@@ -861,6 +861,7 @@ select[aria-invalid="true"]:focus {
 
 .points-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
 }
@@ -920,6 +921,117 @@ select[aria-invalid="true"]:focus {
   border-color: var(--border);
   color: var(--muted);
   cursor: default;
+}
+
+.btn-tasks {
+  border-color: var(--border-strong);
+}
+
+.task-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+
+.task-item {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.task-item.is-claimed {
+  opacity: 0.72;
+}
+
+.task-item-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.task-name {
+  font-weight: 600;
+  font-size: 0.92rem;
+}
+
+.task-reward {
+  flex: none;
+  color: var(--accent);
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.task-desc {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.78rem;
+  line-height: 1.5;
+}
+
+.task-progress-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.task-progress-track {
+  flex: 1;
+  height: 4px;
+  overflow: hidden;
+  background: var(--surface-strong);
+  border-radius: 999px;
+}
+
+.task-progress-fill {
+  height: 100%;
+  background: var(--accent);
+  border-radius: inherit;
+}
+
+.task-progress {
+  flex: none;
+  color: var(--faint);
+  font-size: 0.72rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.task-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.task-status {
+  color: var(--muted);
+  font-size: 0.74rem;
+}
+
+.task-status.is-claimable {
+  color: var(--accent-text);
+}
+
+.btn-claim {
+  padding: 6px 12px;
+  background: var(--accent-bg-soft);
+  border: 1px solid var(--accent-border-strong);
+  border-radius: 999px;
+  color: var(--accent-text);
+  font: inherit;
+  font-size: 0.76rem;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.btn-claim:hover {
+  background: var(--accent-bg-hover);
 }
 
 .modal-backdrop {

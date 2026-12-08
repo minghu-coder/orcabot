@@ -65,6 +65,13 @@
         </div>
         <!-- 按钮文案由 app.js 按语言与是否已签到生成，故不写 data-i18n。 -->
         <button class="btn-checkin" id="checkin-button" type="button">签到 +10</button>
+        <button
+          class="btn-checkin btn-tasks"
+          id="tasks-open"
+          type="button"
+          aria-haspopup="dialog"
+          aria-controls="tasks-dialog"
+          data-i18n="points.tasks">任务</button>
       </div>
       <div class="total-card" aria-live="polite">
         <span class="total-label" data-i18n="total.label">合计支出</span>
@@ -320,6 +327,26 @@
     <div id="lang-panel" role="tabpanel" aria-labelledby="tab-lang" hidden>
       <div class="skin-grid" id="lang-list" role="group" data-i18n-aria-label="lang.listLabel"></div>
     </div>
+  </section>
+</div>
+
+<div class="modal-backdrop" id="tasks-backdrop" hidden>
+  <section
+    class="modal tasks-modal"
+    id="tasks-dialog"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="tasks-title"
+    aria-describedby="tasks-hint"
+    tabindex="-1">
+    <div class="modal-header">
+      <div>
+        <h2 id="tasks-title" data-i18n="tasks.title">任务</h2>
+        <p class="modal-hint" id="tasks-hint" data-i18n="tasks.hint">完成任务后领取积分；领取记录写入积分日志，刷新后保留。</p>
+      </div>
+      <button class="modal-close" id="tasks-close" type="button" data-i18n-aria-label="tasks.close">×</button>
+    </div>
+    <ul class="task-list" id="task-list"></ul>
   </section>
 </div>
 
