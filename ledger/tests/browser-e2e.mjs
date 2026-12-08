@@ -218,7 +218,25 @@ const SNAPSHOT_EXPRESSION = `(() => {
     checkinStreak: document.getElementById('checkin-streak').textContent,
     checkinButtonText: document.getElementById('checkin-button').textContent,
     checkinDisabled: document.getElementById('checkin-button').disabled,
-    pointsStored: localStorage.getItem(window.LedgerCore.POINTS_STORAGE_KEY)
+    pointsStored: localStorage.getItem(window.LedgerCore.POINTS_STORAGE_KEY),
+    tasksButtonText: document.getElementById('tasks-open').textContent,
+    tasksVisible: !document.getElementById('tasks-backdrop').hidden,
+    tasksTitle: document.getElementById('tasks-title').textContent,
+    tasksHint: document.getElementById('tasks-hint').textContent,
+    tasks: Array.from(document.querySelectorAll('#task-list .task-item')).map((item) => {
+      const claim = item.querySelector('button[data-action="claim"]');
+      return {
+        id: item.dataset.taskId,
+        name: item.querySelector('.task-name').textContent,
+        description: item.querySelector('.task-desc').textContent,
+        progress: item.querySelector('.task-progress').textContent,
+        reward: item.querySelector('.task-reward').textContent,
+        status: item.querySelector('.task-status').textContent,
+        claimable: !!claim,
+        claimLabel: claim ? claim.textContent : '',
+        claimed: item.classList.contains('is-claimed')
+      };
+    })
   };
 })()`;
 
@@ -3997,6 +4015,197 @@ async function main() {
     await cdp.evaluate(`(() => {
       localStorage.removeItem(window.LedgerCore.LANG_STORAGE_KEY);
       localStorage.removeItem(window.LedgerCore.POINTS_STORAGE_KEY);
+      return true;
+    })()`);
+    await reloadPage(cdp);
+
+    await cdp.evaluate(`(() => {
+      const Core = window.LedgerCore;
+      const categories = ['餐饮', '交通', '购物', '住房', '娱乐', '其他'];
+      const entries = [];
+      for (let i = 0; i < 10; i += 1) {
+        entries.push({
+          id: 'task-e2e-' + i,
+          amount: 100 + i,
+          category: categories[i % categories.length],
+          date: i === 0 ? '2026-12-05' : i === 1 ? '2026-12-06' : '2026-12-0' + ((i % 5) + 1),
+          note: '任务 ' + i,
+          bookkeeper: i % 2 === 0 ? '我' : '小明',
+          mood: 'happy',
+          weather: 'sunny',
+          place: '公司'
+        });
+      }
+      const events = [];
+      for (let day = 1; day <= 7; day += 1) {
+        events.push({ id: 'checkin:2026-12-0' + day, type: 'checkin', amount: 10, at: '' });
+      }
+      localStorage.setItem(Core.STORAGE_KEY, JSON.stringify({ version: 1, entries }));
+      localStorage.setItem(
+        Core.CATEGORY_STORAGE_KEY,
+        JSON.stringify({ version: 1, categories, default: '其他' })
+      );
+      localStorage.setItem(
+        Core.BOOKKEEPER_STORAGE_KEY,
+        JSON.stringify({ version: 1, bookkeepers: ['我', '小明'], avatars: {}, default: '我' })
+      );
+      localStorage.setItem(Core.POINTS_STORAGE_KEY, JSON.stringify({ version: 1, events }));
+      localStorage.removeItem(Core.SKIN_STORAGE_KEY);
+      localStorage.removeItem(Core.LANG_STORAGE_KEY);
+      return true;
+    })()`);
+    await reloadPage(cdp);
+
+    await cdp.evaluate("(() => { document.getElementById('tasks-open').click(); return true; })()");
+    const tasksView = await snapshot(cdp);
+    const taskOf = (view, id) => view.tasks.find((task) => task.id === id);
+    check(
+      '任务入口打开面板，固定展示 10 个任务',
+      tasksView.tasksVisible &&
+        tasksView.tasksButtonText === '任务' &&
+        tasksView.tasksTitle === '任务' &&
+        tasksView.tasks.length === 10 &&
+        tasksView.tasks.map((task) => task.id).join(',') ===
+          'entry-10,entry-50,entry-100,mood-10,weather-10,place-10,checkin-7,category-all,bookkeeper-2,weekend',
+      JSON.stringify({ visible: tasksView.tasksVisible, count: tasksView.tasks.length })
+    );
+    check(
+      '任务进度从现有记录与积分日志派生',
+      taskOf(tasksView, 'entry-10').progress === '10/10' &&
+        taskOf(tasksView, 'entry-10').status === '可领取' &&
+        taskOf(tasksView, 'entry-50').progress === '10/50' &&
+        taskOf(tasksView, 'entry-50').status === '进行中' &&
+        taskOf(tasksView, 'mood-10').progress === '10/10' &&
+        taskOf(tasksView, 'weather-10').progress === '10/10' &&
+        taskOf(tasksView, 'place-10').progress === '10/10' &&
+        taskOf(tasksView, 'checkin-7').progress === '7/7' &&
+        taskOf(tasksView, 'category-all').progress === '6/6' &&
+        taskOf(tasksView, 'bookkeeper-2').progress === '2/2' &&
+        taskOf(tasksView, 'weekend').progress === '2/2',
+      JSON.stringify(tasksView.tasks.map((task) => task.id + ':' + task.progress + ':' + task.status))
+    );
+    check(
+      '完成任务显示领取按钮与奖励，未完成不显示',
+      taskOf(tasksView, 'entry-10').claimable &&
+        taskOf(tasksView, 'entry-10').claimLabel === '领取 +10' &&
+        !taskOf(tasksView, 'entry-50').claimable &&
+        tasksView.pointsBalance === '70',
+      JSON.stringify({
+        claim: taskOf(tasksView, 'entry-10').claimLabel,
+        balance: tasksView.pointsBalance
+      })
+    );
+
+    await cdp.evaluate(
+      "(() => { document.querySelector('#task-list .task-item[data-task-id=\"entry-10\"] button[data-action=\"claim\"]').click(); return true; })()"
+    );
+    const claimedView = await snapshot(cdp);
+    const claimedEvents = JSON.parse(claimedView.pointsStored).events;
+    const claimedEvent = claimedEvents[claimedEvents.length - 1];
+    check(
+      '领取任务即时加分并写入确定性 task 事件',
+      claimedView.pointsBalance === '80' &&
+        claimedView.toastVisible &&
+        claimedView.toastText === '已领取「记账新秀」+10 积分' &&
+        claimedEvents.length === 8 &&
+        claimedEvent.id === 'task:entry-10' &&
+        claimedEvent.type === 'task' &&
+        claimedEvent.task === 'entry-10' &&
+        claimedEvent.amount === 10,
+      JSON.stringify({ balance: claimedView.pointsBalance, event: claimedEvent })
+    );
+    check(
+      '领取后状态变为已领取且按钮消失',
+      taskOf(claimedView, 'entry-10').claimed &&
+        taskOf(claimedView, 'entry-10').status === '已领取' &&
+        !taskOf(claimedView, 'entry-10').claimable &&
+        taskOf(claimedView, 'entry-10').progress === '10/10',
+      JSON.stringify(taskOf(claimedView, 'entry-10'))
+    );
+
+    const repeatClaim = await cdp.evaluate(`(() => {
+      const Core = window.LedgerCore;
+      const entries = JSON.parse(localStorage.getItem(Core.STORAGE_KEY)).entries;
+      const categories = JSON.parse(localStorage.getItem(Core.CATEGORY_STORAGE_KEY)).categories;
+      const events = JSON.parse(localStorage.getItem(Core.POINTS_STORAGE_KEY)).events;
+      const result = Core.claimTask(entries, categories, events, 'entry-10', '');
+      return { status: result.status, count: result.events.length };
+    })()`);
+    check(
+      '重复领取无效：状态为已领取且事件数不变',
+      repeatClaim.status === 'claimed' && repeatClaim.count === 8,
+      JSON.stringify(repeatClaim)
+    );
+
+    await reloadPage(cdp);
+    await cdp.evaluate("(() => { document.getElementById('tasks-open').click(); return true; })()");
+    const tasksReloaded = await snapshot(cdp);
+    check(
+      '刷新后领取结果与积分余额保留',
+      tasksReloaded.pointsBalance === '80' &&
+        taskOf(tasksReloaded, 'entry-10').claimed &&
+        taskOf(tasksReloaded, 'entry-10').status === '已领取' &&
+        !taskOf(tasksReloaded, 'entry-10').claimable,
+      JSON.stringify({
+        balance: tasksReloaded.pointsBalance,
+        status: taskOf(tasksReloaded, 'entry-10').status
+      })
+    );
+
+    await cdp.evaluate(`(() => {
+      localStorage.setItem(window.LedgerCore.LANG_STORAGE_KEY, JSON.stringify({ version: 1, lang: 'en' }));
+      return true;
+    })()`);
+    await reloadPage(cdp);
+    const tasksEnglishClosed = await snapshot(cdp);
+    await cdp.evaluate("(() => { document.getElementById('tasks-open').click(); return true; })()");
+    const tasksEnglish = await snapshot(cdp);
+    check(
+      '英文界面任务面板文案同步翻译',
+      tasksEnglishClosed.tasksButtonText === 'Tasks' &&
+        tasksEnglish.tasksTitle === 'Tasks' &&
+        taskOf(tasksEnglish, 'entry-10').name === 'Entry rookie' &&
+        taskOf(tasksEnglish, 'entry-10').status === 'Claimed' &&
+        taskOf(tasksEnglish, 'mood-10').status === 'Ready to claim' &&
+        taskOf(tasksEnglish, 'mood-10').claimLabel === 'Claim +15',
+      JSON.stringify({
+        button: tasksEnglishClosed.tasksButtonText,
+        title: tasksEnglish.tasksTitle,
+        claimed: taskOf(tasksEnglish, 'entry-10').status
+      })
+    );
+
+    await cdp.send('Emulation.setDeviceMetricsOverride', {
+      width: 420,
+      height: 900,
+      deviceScaleFactor: 1,
+      mobile: true
+    });
+    const tasksMobile = await cdp.evaluate(`(() => {
+      const item = document.querySelector('#task-list .task-item');
+      return {
+        visible: !document.getElementById('tasks-backdrop').hidden,
+        viewport: window.innerWidth,
+        scrollWidth: document.documentElement.scrollWidth,
+        itemWidth: item ? Math.round(item.getBoundingClientRect().width) : 0
+      };
+    })()`);
+    check(
+      '#tasks 420px 移动端任务面板可用且无横向溢出',
+      tasksMobile.visible &&
+        tasksMobile.viewport <= 420 &&
+        tasksMobile.itemWidth > 0 &&
+        tasksMobile.scrollWidth <= 421,
+      JSON.stringify(tasksMobile)
+    );
+    await cdp.send('Emulation.clearDeviceMetricsOverride');
+
+    await cdp.evaluate(`(() => {
+      localStorage.removeItem(window.LedgerCore.STORAGE_KEY);
+      localStorage.removeItem(window.LedgerCore.CATEGORY_STORAGE_KEY);
+      localStorage.removeItem(window.LedgerCore.BOOKKEEPER_STORAGE_KEY);
+      localStorage.removeItem(window.LedgerCore.POINTS_STORAGE_KEY);
+      localStorage.removeItem(window.LedgerCore.LANG_STORAGE_KEY);
       return true;
     })()`);
     await reloadPage(cdp);

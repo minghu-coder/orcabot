@@ -96,6 +96,11 @@
     pointsBalance: document.getElementById('points-balance'),
     checkinStreak: document.getElementById('checkin-streak'),
     checkinButton: document.getElementById('checkin-button'),
+    tasksOpen: document.getElementById('tasks-open'),
+    tasksBackdrop: document.getElementById('tasks-backdrop'),
+    tasksDialog: document.getElementById('tasks-dialog'),
+    tasksClose: document.getElementById('tasks-close'),
+    taskList: document.getElementById('task-list'),
     settingsBackdrop: document.getElementById('settings-backdrop'),
     settingsClose: document.getElementById('settings-close'),
     settingsTitle: document.getElementById('settings-title'),
@@ -389,6 +394,7 @@
       ? msg('checkin.done')
       : msg('checkin.button', { points: Core.CHECKIN_POINTS });
     elements.checkinStreak.textContent = streak > 0 ? msg('points.streak', { days: streak }) : '';
+    renderTaskList();
   }
 
   function handleCheckIn() {
@@ -407,6 +413,111 @@
     state.pointsEvents = result.events;
     renderPoints();
     showToast(msg('toast.checkIn', { points: Core.CHECKIN_POINTS }), null);
+  }
+
+  function renderTaskList() {
+    var tasks = Core.taskStatus(state.entries, state.categories, state.pointsEvents);
+    elements.taskList.textContent = '';
+    tasks.forEach(function (task) {
+      var item = el('li', 'task-item');
+      item.dataset.taskId = task.id;
+      item.classList.toggle('is-complete', task.complete);
+      item.classList.toggle('is-claimed', task.claimed);
+
+      var header = el('div', 'task-item-header');
+      header.appendChild(el('span', 'task-name', msg('task.' + task.id + '.name')));
+      header.appendChild(el('span', 'task-reward', msg('tasks.reward', { points: task.reward })));
+      item.appendChild(header);
+      item.appendChild(el('p', 'task-desc', msg('task.' + task.id + '.description')));
+
+      var progress = el('div', 'task-progress-row');
+      var track = el('div', 'task-progress-track');
+      var fill = el('div', 'task-progress-fill');
+      var ratio =
+        task.target > 0 ? Math.min(100, Math.round((task.current / task.target) * 100)) : 0;
+      fill.style.width = ratio + '%';
+      track.appendChild(fill);
+      progress.appendChild(track);
+      progress.appendChild(
+        el(
+          'span',
+          'task-progress',
+          msg('tasks.progress', {
+            current: Math.min(task.current, task.target),
+            target: task.target
+          })
+        )
+      );
+      item.appendChild(progress);
+
+      var foot = el('div', 'task-foot');
+      var statusKey = task.claimed
+        ? 'tasks.status.claimed'
+        : task.complete
+          ? 'tasks.status.claimable'
+          : 'tasks.status.active';
+      var status = el('span', 'task-status', msg(statusKey));
+      status.classList.toggle('is-claimable', task.complete && !task.claimed);
+      foot.appendChild(status);
+      if (task.complete && !task.claimed) {
+        var button = el('button', 'btn-claim', msg('tasks.claim', { points: task.reward }));
+        button.type = 'button';
+        button.dataset.action = 'claim';
+        button.dataset.taskId = task.id;
+        foot.appendChild(button);
+      }
+      item.appendChild(foot);
+      elements.taskList.appendChild(item);
+    });
+  }
+
+  function claimTask(taskId) {
+    var result = Core.claimTask(
+      state.entries,
+      state.categories,
+      state.pointsEvents,
+      taskId,
+      new Date().toISOString()
+    );
+    if (result.status !== 'ok') {
+      renderTaskList();
+      return;
+    }
+    if (!persistPoints(result.events)) {
+      return;
+    }
+    state.pointsEvents = result.events;
+    renderPoints();
+    var task = Core.taskInfo(taskId);
+    showToast(
+      msg('tasks.claimedToast', {
+        name: msg('task.' + taskId + '.name'),
+        points: task.reward
+      }),
+      null
+    );
+  }
+
+  function handleTaskListClick(event) {
+    var button = event.target.closest ? event.target.closest('button[data-action="claim"]') : null;
+    if (!button) {
+      return;
+    }
+    claimTask(button.dataset.taskId);
+  }
+
+  function openTasks() {
+    renderTaskList();
+    elements.tasksBackdrop.hidden = false;
+    elements.tasksDialog.focus();
+  }
+
+  function closeTasks() {
+    if (elements.tasksBackdrop.hidden) {
+      return;
+    }
+    elements.tasksBackdrop.hidden = true;
+    elements.tasksOpen.focus();
   }
 
   function renderLangList() {
@@ -1443,6 +1554,7 @@
     renderBookkeeperFilterOptions();
     // 地点选项完全由当前记录生成，记录增删后同步；选中的地点消失时回退「全部」。
     renderPlaceFilterOptions();
+    renderTaskList();
     renderList();
     renderStats();
   }
@@ -1782,6 +1894,14 @@
     refreshStorageWarning(loaded, loadedCategories, loadedBookkeepers, loadedSkin, loadedLang, loadedPoints);
 
     elements.checkinButton.addEventListener('click', handleCheckIn);
+    elements.tasksOpen.addEventListener('click', openTasks);
+    elements.tasksClose.addEventListener('click', closeTasks);
+    elements.taskList.addEventListener('click', handleTaskListClick);
+    elements.tasksBackdrop.addEventListener('click', function (event) {
+      if (event.target === elements.tasksBackdrop) {
+        closeTasks();
+      }
+    });
 
     elements.form.addEventListener('submit', handleSubmit);
     elements.amount.addEventListener('input', function () {
@@ -1836,7 +1956,12 @@
       }
     });
     document.addEventListener('keydown', function (event) {
-      if (event.key === 'Escape' && !elements.settingsBackdrop.hidden) {
+      if (event.key !== 'Escape') {
+        return;
+      }
+      if (!elements.tasksBackdrop.hidden) {
+        closeTasks();
+      } else if (!elements.settingsBackdrop.hidden) {
         closeSettings();
       }
     });
