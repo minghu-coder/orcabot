@@ -8,6 +8,7 @@ export async function run(ctx) {
         id: 'journey-task-' + i,
         amount: 100 + i,
         category: categories[i % categories.length],
+        currency: ['CNY', 'USD', 'EUR'][i % 3],
         date: i === 0 ? '2026-12-05' : i === 1 ? '2026-12-06' : '2026-12-0' + ((i % 5) + 1),
         note: '任务 ' + i,
         bookkeeper: i % 2 === 0 ? '我' : '小明',
@@ -49,12 +50,12 @@ export async function run(ctx) {
   await ctx.eval("(() => { document.getElementById('tasks-open').click(); return true; })()");
   view = await ctx.snapshot();
   ctx.expect(
-    '任务面板列出 20 个任务，id 与注册表一致',
+    '任务面板列出 23 个任务，id 与注册表一致',
     view.tasksVisible &&
       view.tasksTitle === '任务' &&
-      view.tasks.length === 20 &&
+      view.tasks.length === 23 &&
       view.tasks.map((task) => task.id).join(',') ===
-        'entry-10,entry-50,entry-100,mood-10,weather-10,place-10,checkin-7,category-all,bookkeeper-2,weekend,note-10,big-100,day-3,month-30,days-30,mood-all,weather-all,category-20,checkin-30,shop-1',
+        'entry-10,entry-50,entry-100,mood-10,weather-10,place-10,checkin-7,category-all,bookkeeper-2,weekend,note-10,big-100,day-3,month-30,days-30,mood-all,weather-all,category-20,checkin-30,shop-1,currency-3,place-kinds-10,streak-14',
     JSON.stringify(view.tasks.map((task) => task.id))
   );
   ctx.expect(
@@ -77,7 +78,10 @@ export async function run(ctx) {
       taskOf(view, 'weather-all').progress === '1/5' &&
       taskOf(view, 'category-20').progress === '2/20' &&
       taskOf(view, 'checkin-30').progress === '7/30' &&
-      taskOf(view, 'shop-1').progress === '0/1',
+      taskOf(view, 'shop-1').progress === '0/1' &&
+      taskOf(view, 'currency-3').progress === '3/3' &&
+      taskOf(view, 'place-kinds-10').progress === '1/10' &&
+      taskOf(view, 'streak-14').progress === '7/14',
     JSON.stringify(view.tasks.map((task) => task.id + ':' + task.progress))
   );
   ctx.expect(
@@ -86,6 +90,7 @@ export async function run(ctx) {
       taskOf(view, 'entry-10').claimLabel === '领取 +10' &&
       taskOf(view, 'note-10').status === '可领取' &&
       taskOf(view, 'note-10').claimLabel === '领取 +15' &&
+      taskOf(view, 'currency-3').claimLabel === '领取 +20' &&
       taskOf(view, 'day-3').status === '可领取' &&
       taskOf(view, 'entry-50').status === '进行中' &&
       taskOf(view, 'entry-50').claimable === false,
@@ -152,6 +157,33 @@ export async function run(ctx) {
   );
   await ctx.frame();
 
+  await ctx.eval(
+    "(() => { document.querySelector('#task-list .task-item[data-task-id=\"currency-3\"] button[data-action=\"claim\"]').click(); return true; })()"
+  );
+  view = await ctx.snapshot();
+  const currencyEvents = JSON.parse(view.storedPoints).events;
+  const currencyEvent = currencyEvents[currencyEvents.length - 1];
+  ctx.expect(
+    '领取多币种任务 currency-3 即时加 20 分并写入 task 事件',
+    view.pointsBalance === '115' &&
+      view.toast.visible &&
+      view.toast.text === '已领取「多币种玩家」+20 积分' &&
+      currencyEvents.length === 10 &&
+      currencyEvent.id === 'task:currency-3' &&
+      currencyEvent.type === 'task' &&
+      currencyEvent.task === 'currency-3' &&
+      currencyEvent.amount === 20,
+    JSON.stringify({ balance: view.pointsBalance, event: currencyEvent })
+  );
+  ctx.expect(
+    '多币种任务领取后状态变为已领取',
+    taskOf(view, 'currency-3').claimed &&
+      taskOf(view, 'currency-3').status === '已领取' &&
+      taskOf(view, 'currency-3').claimable === false,
+    JSON.stringify(taskOf(view, 'currency-3'))
+  );
+  await ctx.frame();
+
   const repeat = await ctx.eval(`(() => {
     const Core = window.LedgerCore;
     const entries = JSON.parse(localStorage.getItem(Core.STORAGE_KEY)).entries;
@@ -162,7 +194,7 @@ export async function run(ctx) {
   })()`);
   ctx.expect(
     '重复领取无效：状态为 claimed，事件数不变',
-    repeat.status === 'claimed' && repeat.count === 9,
+    repeat.status === 'claimed' && repeat.count === 10,
     JSON.stringify(repeat)
   );
 
@@ -171,12 +203,14 @@ export async function run(ctx) {
   view = await ctx.snapshot();
   ctx.expect(
     '刷新后领取结果与余额保留',
-    view.pointsBalance === '95' &&
+    view.pointsBalance === '115' &&
       taskOf(view, 'entry-10').status === '已领取' &&
       taskOf(view, 'entry-10').claimed === true &&
       taskOf(view, 'entry-10').claimable === false &&
       taskOf(view, 'note-10').status === '已领取' &&
-      taskOf(view, 'note-10').claimed === true,
+      taskOf(view, 'note-10').claimed === true &&
+      taskOf(view, 'currency-3').status === '已领取' &&
+      taskOf(view, 'currency-3').claimed === true,
     JSON.stringify({ balance: view.pointsBalance, status: taskOf(view, 'entry-10').status })
   );
   await ctx.frame();
@@ -195,6 +229,12 @@ export async function run(ctx) {
       taskOf(view, 'entry-10').status === 'Claimed' &&
       taskOf(view, 'note-10').name === 'Note habit' &&
       taskOf(view, 'note-10').status === 'Claimed' &&
+      taskOf(view, 'currency-3').name === 'Currency player' &&
+      taskOf(view, 'currency-3').status === 'Claimed' &&
+      taskOf(view, 'place-kinds-10').name === 'Ten places' &&
+      taskOf(view, 'place-kinds-10').status === 'In progress' &&
+      taskOf(view, 'streak-14').name === 'Two-week streak' &&
+      taskOf(view, 'streak-14').status === 'In progress' &&
       taskOf(view, 'day-3').status === 'Ready to claim' &&
       taskOf(view, 'day-3').claimLabel === 'Claim +10' &&
       taskOf(view, 'mood-10').status === 'Ready to claim' &&
