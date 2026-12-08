@@ -93,6 +93,9 @@
     filterWeather: document.getElementById('filter-weather'),
     filterPlace: document.getElementById('filter-place'),
     settingsOpen: document.getElementById('settings-open'),
+    pointsBalance: document.getElementById('points-balance'),
+    checkinStreak: document.getElementById('checkin-streak'),
+    checkinButton: document.getElementById('checkin-button'),
     settingsBackdrop: document.getElementById('settings-backdrop'),
     settingsClose: document.getElementById('settings-close'),
     settingsTitle: document.getElementById('settings-title'),
@@ -125,6 +128,7 @@
     bookkeepers: Core.DEFAULT_BOOKKEEPERS.slice(),
     defaultBookkeeper: Core.DEFAULT_BOOKKEEPER,
     avatars: {},
+    pointsEvents: [],
     skin: Core.DEFAULT_SKIN,
     lang: Core.DEFAULT_LANG,
     filter: '',
@@ -239,6 +243,17 @@
     return ok;
   }
 
+  function persistPoints(events) {
+    if (!state.storage) {
+      return false;
+    }
+    var ok = Core.savePoints(state.storage, events);
+    if (!ok) {
+      showBanner(msg('banner.pointsSaveFailed'), 'error');
+    }
+    return ok;
+  }
+
   function persistLang() {
     if (!state.storage) {
       return false;
@@ -273,15 +288,25 @@
     return state.skin;
   }
 
+  /**
+   * 渲染皮肤卡片。拥有关系每次都从积分事件日志推导，不另存缓存；
+   * 当前正在使用的皮肤一律视为已拥有，避免把已选好的皮肤当场锁回去。
+   */
   function renderSkinList() {
+    var owned = Core.ownedSkins(state.pointsEvents);
     elements.skinList.textContent = '';
     Core.SKINS.forEach(function (skin) {
+      var active = skin.value === state.skin;
+      var hasOwned = active || owned.indexOf(skin.value) !== -1;
+      var locked = !hasOwned;
+
       var button = document.createElement('button');
       button.type = 'button';
       button.className = 'skin-option';
       button.dataset.skinChoice = skin.value;
-      var active = skin.value === state.skin;
       button.classList.toggle('is-active', active);
+      button.classList.toggle('is-owned', hasOwned && !active);
+      button.classList.toggle('is-locked', locked);
       button.setAttribute('aria-pressed', active ? 'true' : 'false');
 
       var swatch = el('span', 'skin-swatch');
@@ -293,15 +318,55 @@
       button.appendChild(swatch);
 
       var name = el('span', 'skin-option-name', msg('skin.' + skin.value + '.label'));
-      name.appendChild(el('span', 'skin-option-state', msg('common.inUse')));
+      if (hasOwned) {
+        name.appendChild(
+          el('span', 'skin-option-state', msg(active ? 'common.inUse' : 'shop.owned'))
+        );
+      }
       button.appendChild(name);
       button.appendChild(el('span', 'skin-option-desc', msg('skin.' + skin.value + '.description')));
+      if (locked) {
+        button.appendChild(el('span', 'skin-option-price', msg('shop.locked', { price: skin.price })));
+      }
 
       button.addEventListener('click', function () {
-        selectSkin(skin.value);
+        chooseSkin(skin.value);
       });
       elements.skinList.appendChild(button);
     });
+  }
+
+  /**
+   * 皮肤卡片点击：已拥有或免费的皮肤直接切换，未拥有的先扣积分兑换再切换。
+   * 兑换写入失败时不改内存状态，横幅提示由 persistPoints 负责。
+   */
+  function chooseSkin(value) {
+    var normalized = Core.normalizeSkin(value);
+    if (normalized === '' || normalized === state.skin) {
+      return;
+    }
+    var info = Core.skinInfo(normalized);
+    if (info.price <= 0 || Core.ownedSkins(state.pointsEvents).indexOf(normalized) !== -1) {
+      selectSkin(normalized);
+      return;
+    }
+    var result = Core.redeemSkin(state.pointsEvents, normalized, new Date().toISOString());
+    if (result.status === 'insufficient') {
+      showToast(msg('toast.pointsInsufficient', { price: info.price }), null);
+      return;
+    }
+    if (result.status === 'owned') {
+      selectSkin(normalized);
+      return;
+    }
+    if (result.status !== 'ok' || !persistPoints(result.events)) {
+      return;
+    }
+    state.pointsEvents = result.events;
+    applySkin(normalized);
+    persistSkin();
+    renderPoints();
+    showToast(msg('toast.skinUnlocked', { name: msg('skin.' + normalized + '.label') }), null);
   }
 
   function selectSkin(value) {
@@ -312,6 +377,36 @@
     applySkin(normalized);
     persistSkin();
     showToast(msg('toast.skinChanged', { name: msg('skin.' + normalized + '.label') }), null);
+  }
+
+  function renderPoints() {
+    var today = Core.todayString();
+    var checked = Core.isCheckedIn(state.pointsEvents, today);
+    var streak = Core.checkInStreak(state.pointsEvents, today);
+    elements.pointsBalance.textContent = String(Core.pointsBalance(state.pointsEvents));
+    elements.checkinButton.disabled = checked;
+    elements.checkinButton.textContent = checked
+      ? msg('checkin.done')
+      : msg('checkin.button', { points: Core.CHECKIN_POINTS });
+    elements.checkinStreak.textContent = streak > 0 ? msg('points.streak', { days: streak }) : '';
+  }
+
+  function handleCheckIn() {
+    var result = Core.checkIn(state.pointsEvents, Core.todayString(), new Date().toISOString());
+    if (result.status === 'done') {
+      renderPoints();
+      showToast(msg('toast.checkInDone'), null);
+      return;
+    }
+    if (result.status !== 'ok') {
+      return;
+    }
+    if (!persistPoints(result.events)) {
+      return;
+    }
+    state.pointsEvents = result.events;
+    renderPoints();
+    showToast(msg('toast.checkIn', { points: Core.CHECKIN_POINTS }), null);
   }
 
   function renderLangList() {
@@ -363,6 +458,7 @@
     renderBookkeeperList();
     renderSkinList();
     renderLangList();
+    renderPoints();
     renderCategorySelect();
     renderFilterOptions();
     renderBookkeeperSelect();
@@ -1516,14 +1612,15 @@
     );
   }
 
-  function refreshStorageWarning(loaded, loadedCategories, loadedBookkeepers, loadedSkin, loadedLang) {
+  function refreshStorageWarning(loaded, loadedCategories, loadedBookkeepers, loadedSkin, loadedLang, loadedPoints) {
     if (
       !state.storage ||
       loaded.issue === 'unavailable' ||
       loadedCategories.issue === 'unavailable' ||
       loadedBookkeepers.issue === 'unavailable' ||
       loadedSkin.issue === 'unavailable' ||
-      loadedLang.issue === 'unavailable'
+      loadedLang.issue === 'unavailable' ||
+      loadedPoints.issue === 'unavailable'
     ) {
       showBanner(msg('banner.storageUnavailable'), 'error');
       return;
@@ -1546,6 +1643,10 @@
     }
     if (loadedLang.issue === 'corrupt' || loadedLang.issue === 'invalid') {
       showBanner(msg('banner.langUnreadable'), 'error');
+      return;
+    }
+    if (loadedPoints.issue === 'corrupt' || loadedPoints.issue === 'invalid') {
+      showBanner(msg('banner.pointsUnreadable'), 'error');
       return;
     }
     if (loaded.issue === 'repaired') {
@@ -1673,8 +1774,14 @@
 
     var loadedLang = Core.loadLang(state.storage);
     applyLang(loadedLang.lang);
+
+    var loadedPoints = Core.loadPoints(state.storage);
+    state.pointsEvents = loadedPoints.events;
+
     renderAll();
-    refreshStorageWarning(loaded, loadedCategories, loadedBookkeepers, loadedSkin, loadedLang);
+    refreshStorageWarning(loaded, loadedCategories, loadedBookkeepers, loadedSkin, loadedLang, loadedPoints);
+
+    elements.checkinButton.addEventListener('click', handleCheckIn);
 
     elements.form.addEventListener('submit', handleSubmit);
     elements.amount.addEventListener('input', function () {

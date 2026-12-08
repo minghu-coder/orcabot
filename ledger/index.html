@@ -57,6 +57,15 @@
         aria-haspopup="dialog"
         aria-controls="settings-dialog"
         data-i18n="app.settings">设置</button>
+      <div class="points-row">
+        <div class="points-card" aria-live="polite">
+          <span class="points-label" data-i18n="points.label">积分</span>
+          <span class="points-value" id="points-balance">0</span>
+          <span class="points-streak" id="checkin-streak"></span>
+        </div>
+        <!-- 按钮文案由 app.js 按语言与是否已签到生成，故不写 data-i18n。 -->
+        <button class="btn-checkin" id="checkin-button" type="button">签到 +10</button>
+      </div>
       <div class="total-card" aria-live="polite">
         <span class="total-label" data-i18n="total.label">合计支出</span>
         <span class="total-value"><span class="currency">¥</span><span id="total-amount">0.00</span></span>

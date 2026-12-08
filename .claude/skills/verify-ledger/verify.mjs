@@ -102,8 +102,18 @@ const SNAPSHOT_EXPRESSION = `(() => {
     skinCards: Array.from(document.querySelectorAll('#skin-list .skin-option')).map((card) => ({
       value: card.dataset.skinChoice,
       label: (card.querySelector('.skin-option-name').firstChild || {}).nodeValue || '',
-      active: card.classList.contains('is-active')
+      active: card.classList.contains('is-active'),
+      locked: card.classList.contains('is-locked'),
+      state: text(card.querySelector('.skin-option-state')),
+      price: text(card.querySelector('.skin-option-price'))
     })),
+    storedPoints: localStorage.getItem(window.LedgerCore.POINTS_STORAGE_KEY),
+    pointsBalance: q('points-balance').textContent,
+    checkinStreak: q('checkin-streak').textContent,
+    checkin: {
+      disabled: q('checkin-button').disabled,
+      label: q('checkin-button').textContent
+    },
     storedLang: localStorage.getItem(window.LedgerCore.LANG_STORAGE_KEY),
     lang: document.documentElement.lang || '',
     langCards: Array.from(document.querySelectorAll('#lang-list .lang-option')).map((card) => ({
