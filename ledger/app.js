@@ -699,9 +699,10 @@
   }
 
   function dungeonPrizeText(segment) {
-    return segment.points > 0
-      ? msg('segment.points', { points: segment.points })
-      : msg('segment.coins', { coins: segment.coins });
+    if (segment.points > 0) {
+      return msg('segment.points', { points: segment.points });
+    }
+    return msg(segment.coins === 1 ? 'segment.coin' : 'segment.coins', { coins: segment.coins });
   }
 
   /**

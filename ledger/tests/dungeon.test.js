@@ -89,6 +89,14 @@ test('金币扇区只加金币，积分余额保持不变', () => {
     2,
     '只有 dungeon 事件贡献金币'
   );
+  assert.equal(
+    Core.coinBalance([
+      { id: 'x1', type: 'dungeon', segment: 'coins-2', amount: 0, coins: 1.5, at: '' },
+      { id: 'x2', type: 'dungeon', segment: 'coins-1', amount: 0, coins: 1, at: '' }
+    ]),
+    1,
+    '非整数 coins 不计入'
+  );
   assert.equal(Core.coinBalance(null), 0);
 });
 
@@ -182,7 +190,7 @@ test('dungeon 事件 save/load 往返，只写积分键', () => {
   assert.equal(storage.getItem(Core.POINTS_STORAGE_KEY), JSON.stringify({ version: 1, events: spun }));
 });
 
-test('副本事件不影响签到、皮肤、花园与任务语义', () => {
+test('副本事件不影响签到、皮肤与花园语义', () => {
   const events = [CHECKIN, COINS_2];
   assert.equal(Core.isCheckedIn(events, TODAY), true);
   assert.equal(Core.checkInStreak(events, TODAY), 1);
@@ -218,7 +226,8 @@ test('副本中英文案齐备且占位符可用', () => {
       'dungeon.coins',
       'dungeon.won',
       'segment.points',
-      'segment.coins'
+      'segment.coins',
+      'segment.coin'
     ].forEach((key) => {
       assert.equal(typeof Core.MESSAGES[lang][key], 'string', lang + ' 缺文案：' + key);
       assert.ok(Core.t(lang, key).length > 0, lang + ' 文案为空：' + key);
@@ -228,6 +237,8 @@ test('副本中英文案齐备且占位符可用', () => {
   assert.equal(Core.t('en', 'segment.points', { points: 5 }), '5 points');
   assert.equal(Core.t('zh', 'segment.coins', { coins: 2 }), '金币 +2');
   assert.equal(Core.t('en', 'segment.coins', { coins: 2 }), '2 coins');
+  assert.equal(Core.t('zh', 'segment.coin', { coins: 1 }), '金币 +1');
+  assert.equal(Core.t('en', 'segment.coin', { coins: 1 }), '1 coin', '单数金币不能显示 1 coins');
   assert.ok(Core.t('zh', 'dungeon.result', { prize: '积分 +5' }).includes('积分 +5'));
   assert.ok(Core.t('en', 'dungeon.won', { prize: '2 coins' }).includes('2 coins'));
 });
