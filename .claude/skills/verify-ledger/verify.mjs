@@ -152,6 +152,23 @@ const SNAPSHOT_EXPRESSION = `(() => {
       status: text(plot.querySelector('.plot-status')),
       harvestable: !!plot.querySelector('button[data-action="harvest"]')
     })),
+    dungeonButtonText: q('dungeon-open').textContent,
+    dungeonVisible: !q('dungeon-backdrop').hidden,
+    dungeonTitle: q('dungeon-title').textContent,
+    dungeonHint: q('dungeon-hint').textContent,
+    dungeonCoins: q('dungeon-coins').textContent,
+    dungeonSegments: Array.from(document.querySelectorAll('#dungeon-wheel .wheel-segment')).map((seg) => ({
+      id: seg.dataset.segment,
+      points: Number(seg.dataset.points),
+      coins: Number(seg.dataset.coins),
+      winning: seg.dataset.winning === 'true',
+      label: text(seg.querySelector('.wheel-segment-label'))
+    })),
+    dungeonSpin: {
+      disabled: q('dungeon-spin').disabled,
+      label: q('dungeon-spin').textContent
+    },
+    dungeonResult: q('dungeon-result').textContent,
     storedLang: localStorage.getItem(window.LedgerCore.LANG_STORAGE_KEY),
     lang: document.documentElement.lang || '',
     langCards: Array.from(document.querySelectorAll('#lang-list .lang-option')).map((card) => ({
