@@ -1633,6 +1633,12 @@
       'task.checkin-30.description': '累计签到满 30 天',
       'task.shop-1.name': '皮肤收藏家',
       'task.shop-1.description': '兑换过至少 1 个付费皮肤',
+      'task.currency-3.name': '多币种玩家',
+      'task.currency-3.description': '至少 3 种币种各有 1 笔记录',
+      'task.place-kinds-10.name': '走遍十地',
+      'task.place-kinds-10.description': '记录过 10 个不同地点',
+      'task.streak-14.name': '签到半月',
+      'task.streak-14.description': '最长连续签到满 14 天',
       'shop.locked': '需要 {price} 积分兑换',
       'shop.owned': '已拥有',
       'lang.listLabel': '语言列表',
@@ -1866,6 +1872,12 @@
       'task.checkin-30.description': 'Check in on 30 different days',
       'task.shop-1.name': 'Skin collector',
       'task.shop-1.description': 'Unlock at least one paid skin',
+      'task.currency-3.name': 'Currency player',
+      'task.currency-3.description': 'Record entries in at least 3 currencies',
+      'task.place-kinds-10.name': 'Ten places',
+      'task.place-kinds-10.description': 'Record 10 different places',
+      'task.streak-14.name': 'Two-week streak',
+      'task.streak-14.description': 'Reach a 14-day check-in streak',
       'shop.locked': 'Unlock for {price} points',
       'shop.owned': 'Owned',
       'lang.listLabel': 'Language list',
@@ -2658,7 +2670,10 @@
     Object.freeze({ id: 'weather-all', metric: 'weather-kinds', target: 5, reward: 20 }),
     Object.freeze({ id: 'category-20', metric: 'top-category', target: 20, reward: 20 }),
     Object.freeze({ id: 'checkin-30', metric: 'checkin-days', target: 30, reward: 30 }),
-    Object.freeze({ id: 'shop-1', metric: 'owned-skins', target: 1, reward: 15 })
+    Object.freeze({ id: 'shop-1', metric: 'owned-skins', target: 1, reward: 15 }),
+    Object.freeze({ id: 'currency-3', metric: 'currencies', target: 3, reward: 20 }),
+    Object.freeze({ id: 'place-kinds-10', metric: 'place-kinds', target: 10, reward: 25 }),
+    Object.freeze({ id: 'streak-14', metric: 'checkin-streak', target: 14, reward: 60 })
   ]);
   var TASK_VALUES = Object.freeze(
     TASKS.map(function (task) {
@@ -2868,6 +2883,30 @@
     if (task.metric === 'owned-skins') {
       return { current: ownedSkins(events).length - 1, target: task.target };
     }
+    if (task.metric === 'currencies') {
+      var codes = Object.create(null);
+      for (i = 0; i < entries.length; i++) {
+        if (entries[i]) {
+          codes[normalizeCurrency(entries[i].currency)] = true;
+        }
+      }
+      return { current: Object.keys(codes).length, target: task.target };
+    }
+    if (task.metric === 'place-kinds') {
+      var places = Object.create(null);
+      for (i = 0; i < entries.length; i++) {
+        var placed = entries[i];
+        if (!placed) {
+          continue;
+        }
+        var place = normalizePlace(placed.place);
+        if (place === '' || RESERVED_PLACE_KEYS.indexOf(placeKey(place)) >= 0) {
+          continue;
+        }
+        places[place] = true;
+      }
+      return { current: Object.keys(places).length, target: task.target };
+    }
     if (task.metric === 'checkin-streak') {
       return { current: longestCheckInStreak(events), target: task.target };
     }
@@ -2891,7 +2930,7 @@
   }
 
   /**
-   * 20 个任务的当前状态：进度、是否完成、是否已领取。
+   * 23 个任务的当前状态：进度、是否完成、是否已领取。
    * @param {Array} entries
    * @param {Array} categories 当前分类配置
    * @param {Array} events 积分事件日志
