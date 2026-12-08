@@ -101,6 +101,12 @@
     tasksDialog: document.getElementById('tasks-dialog'),
     tasksClose: document.getElementById('tasks-close'),
     taskList: document.getElementById('task-list'),
+    gardenOpen: document.getElementById('garden-open'),
+    gardenBackdrop: document.getElementById('garden-backdrop'),
+    gardenDialog: document.getElementById('garden-dialog'),
+    gardenClose: document.getElementById('garden-close'),
+    gardenSeeds: document.getElementById('garden-seeds'),
+    gardenPlots: document.getElementById('garden-plots'),
     settingsBackdrop: document.getElementById('settings-backdrop'),
     settingsClose: document.getElementById('settings-close'),
     settingsTitle: document.getElementById('settings-title'),
@@ -145,7 +151,8 @@
     editingBookkeeper: null,
     settingsTab: 'categories',
     pendingUndo: null,
-    toastTimer: null
+    toastTimer: null,
+    gardenTimer: null
   };
 
   function el(tag, className, text) {
@@ -395,6 +402,9 @@
       : msg('checkin.button', { points: Core.CHECKIN_POINTS });
     elements.checkinStreak.textContent = streak > 0 ? msg('points.streak', { days: streak }) : '';
     renderTaskList();
+    if (!elements.gardenBackdrop.hidden) {
+      renderGarden();
+    }
   }
 
   function handleCheckIn() {
@@ -518,6 +528,162 @@
     }
     elements.tasksBackdrop.hidden = true;
     elements.tasksOpen.focus();
+  }
+
+  function gardenTime(ms) {
+    var total = Math.max(0, Math.ceil(ms / 1000));
+    var minutes = Math.floor(total / 60);
+    var seconds = total % 60;
+    return minutes > 0
+      ? msg('garden.time', { minutes: minutes, seconds: seconds })
+      : msg('garden.timeSeconds', { seconds: seconds });
+  }
+
+  function renderGarden() {
+    elements.gardenSeeds.textContent = '';
+    Core.SEEDS.forEach(function (seed) {
+      var card = el('div', 'seed-card');
+      card.dataset.seed = seed.id;
+      var head = el('div', 'seed-head');
+      head.appendChild(el('span', 'seed-name', msg('seed.' + seed.id + '.name')));
+      head.appendChild(el('span', 'seed-price', msg('garden.price', { price: seed.price })));
+      card.appendChild(head);
+      card.appendChild(el('span', 'seed-meta', gardenTime(seed.growMs)));
+      card.appendChild(el('span', 'seed-reward', msg('garden.reward', { points: seed.reward })));
+      var button = el('button', 'btn-plant', msg('garden.plant'));
+      button.type = 'button';
+      button.dataset.action = 'plant';
+      button.dataset.seed = seed.id;
+      card.appendChild(button);
+      elements.gardenSeeds.appendChild(card);
+    });
+
+    var view = Core.gardenState(state.pointsEvents, new Date());
+    elements.gardenPlots.textContent = '';
+    view.plots.forEach(function (plot) {
+      var cell = el('div', 'garden-plot');
+      cell.dataset.plot = String(plot.index);
+      if (!plot.plant) {
+        cell.classList.add('is-empty');
+        cell.appendChild(el('span', 'plot-label', msg('garden.emptyPlot')));
+      } else {
+        var seed = Core.seedInfo(plot.plant.seed);
+        cell.dataset.seed = plot.plant.seed;
+        cell.appendChild(el('span', 'plot-seed', msg('seed.' + seed.id + '.name')));
+        if (plot.plant.mature) {
+          cell.classList.add('is-ready');
+          cell.appendChild(el('span', 'plot-status', msg('garden.ready')));
+          var harvest = el('button', 'btn-harvest', msg('garden.harvest'));
+          harvest.type = 'button';
+          harvest.dataset.action = 'harvest';
+          harvest.dataset.plot = String(plot.index);
+          cell.appendChild(harvest);
+        } else {
+          cell.classList.add('is-growing');
+          cell.appendChild(
+            el(
+              'span',
+              'plot-status',
+              msg('garden.remaining', { time: gardenTime(plot.plant.remainingMs) })
+            )
+          );
+          var track = el('div', 'plot-progress-track');
+          var fill = el('div', 'plot-progress-fill');
+          fill.style.width = Math.round(plot.plant.progress * 100) + '%';
+          track.appendChild(fill);
+          cell.appendChild(track);
+        }
+      }
+      elements.gardenPlots.appendChild(cell);
+    });
+  }
+
+  function plantSeed(seedId) {
+    var seed = Core.seedInfo(seedId);
+    var empty = Core.gardenState(state.pointsEvents, new Date()).plots.filter(function (plot) {
+      return !plot.plant;
+    })[0];
+    if (!empty) {
+      showToast(msg('garden.occupied'), null);
+      return;
+    }
+    var result = Core.plantSeed(state.pointsEvents, seedId, empty.index, new Date());
+    if (result.status === 'insufficient') {
+      showToast(
+        msg('garden.insufficient', {
+          name: msg('seed.' + seedId + '.name'),
+          price: seed.price
+        }),
+        null
+      );
+      return;
+    }
+    if (result.status === 'occupied') {
+      showToast(msg('garden.occupied'), null);
+      return;
+    }
+    if (result.status !== 'ok' || !persistPoints(result.events)) {
+      return;
+    }
+    state.pointsEvents = result.events;
+    renderPoints();
+    showToast(msg('garden.planted', { name: msg('seed.' + seedId + '.name') }), null);
+  }
+
+  function harvestPlot(plot) {
+    var result = Core.harvestSeed(state.pointsEvents, plot, new Date());
+    if (result.status === 'growing') {
+      showToast(msg('garden.growing'), null);
+      return;
+    }
+    if (result.status === 'empty') {
+      showToast(msg('garden.empty'), null);
+      return;
+    }
+    if (result.status !== 'ok' || !persistPoints(result.events)) {
+      return;
+    }
+    var seed = Core.seedInfo(result.event.seed);
+    state.pointsEvents = result.events;
+    renderPoints();
+    showToast(
+      msg('garden.harvested', { name: msg('seed.' + seed.id + '.name'), points: seed.reward }),
+      null
+    );
+  }
+
+  function handleGardenClick(event) {
+    var button = event.target.closest ? event.target.closest('button[data-action]') : null;
+    if (!button) {
+      return;
+    }
+    if (button.dataset.action === 'plant') {
+      plantSeed(button.dataset.seed);
+    } else if (button.dataset.action === 'harvest') {
+      harvestPlot(Number(button.dataset.plot));
+    }
+  }
+
+  function openGarden() {
+    renderGarden();
+    elements.gardenBackdrop.hidden = false;
+    elements.gardenDialog.focus();
+    if (state.gardenTimer) {
+      clearInterval(state.gardenTimer);
+    }
+    state.gardenTimer = setInterval(renderGarden, 1000);
+  }
+
+  function closeGarden() {
+    if (elements.gardenBackdrop.hidden) {
+      return;
+    }
+    elements.gardenBackdrop.hidden = true;
+    if (state.gardenTimer) {
+      clearInterval(state.gardenTimer);
+      state.gardenTimer = null;
+    }
+    elements.gardenOpen.focus();
   }
 
   function renderLangList() {
@@ -1902,6 +2068,15 @@
         closeTasks();
       }
     });
+    elements.gardenOpen.addEventListener('click', openGarden);
+    elements.gardenClose.addEventListener('click', closeGarden);
+    elements.gardenSeeds.addEventListener('click', handleGardenClick);
+    elements.gardenPlots.addEventListener('click', handleGardenClick);
+    elements.gardenBackdrop.addEventListener('click', function (event) {
+      if (event.target === elements.gardenBackdrop) {
+        closeGarden();
+      }
+    });
 
     elements.form.addEventListener('submit', handleSubmit);
     elements.amount.addEventListener('input', function () {
@@ -1959,7 +2134,9 @@
       if (event.key !== 'Escape') {
         return;
       }
-      if (!elements.tasksBackdrop.hidden) {
+      if (!elements.gardenBackdrop.hidden) {
+        closeGarden();
+      } else if (!elements.tasksBackdrop.hidden) {
         closeTasks();
       } else if (!elements.settingsBackdrop.hidden) {
         closeSettings();
