@@ -79,14 +79,14 @@ test('任务注册表固定 28 项，既有 23 项顺序与奖励不变', () => 
     'category-20',
     'checkin-30',
     'shop-1',
-    'currency-3',
+    'checkin-100',
     'place-kinds-10',
     'streak-14',
     'weekday-all',
     'year-100',
     'streak-entries-7',
     'bookkeeper-3',
-    'currency-all'
+    'day-5'
   ]);
   const rewards = {};
   Core.TASKS.forEach((task) => {
@@ -113,14 +113,14 @@ test('任务注册表固定 28 项，既有 23 项顺序与奖励不变', () => 
     'category-20': 20,
     'checkin-30': 30,
     'shop-1': 15,
-    'currency-3': 20,
+    'checkin-100': 60,
     'place-kinds-10': 25,
     'streak-14': 60,
     'weekday-all': 20,
     'year-100': 60,
     'streak-entries-7': 30,
     'bookkeeper-3': 20,
-    'currency-all': 40
+    'day-5': 20
   });
   assert.equal(Core.taskInfo('entry-10').id, 'entry-10');
   assert.equal(Core.taskInfo('missing'), null);
@@ -451,36 +451,27 @@ test('皮肤收藏家：没有 spend 事件不完成，兑换 1 个付费皮肤�
   assert.equal(status.complete, true);
 });
 
-test('多币种玩家：2 种币种不完成、3 种完成，缺 currency 字段按 CNY 计入', () => {
-  let status = statusOf(
-    Core.taskStatus([entry({ currency: 'USD' }), entry({ currency: 'EUR' })], CATEGORIES, []),
-    'currency-3'
-  );
-  assert.equal(status.current, 2);
+test('百日签到：99 个不同日期不完成、100 个完成，不要求连续', () => {
+  const start = Date.UTC(2026, 0, 1) / 86400000;
+  const dateAt = (index) => new Date((start + index * 2) * 86400000).toISOString().slice(0, 10);
+
+  const ninetyNine = [];
+  for (let i = 0; i < 99; i += 1) {
+    ninetyNine.push(checkinEvent(dateAt(i)));
+  }
+  ninetyNine.push(checkinEvent(dateAt(0)));
+  let status = statusOf(Core.taskStatus([], CATEGORIES, ninetyNine), 'checkin-100');
+  assert.equal(status.current, 99);
   assert.equal(status.complete, false);
 
-  const mixed = [entry({ currency: 'USD' }), entry({ currency: 'EUR' }), entry()];
-  status = statusOf(Core.taskStatus(mixed, CATEGORIES, []), 'currency-3');
-  assert.equal(status.current, 3);
+  const hundred = [];
+  for (let i = 0; i < 100; i += 1) {
+    hundred.push(checkinEvent(dateAt(i)));
+  }
+  status = statusOf(Core.taskStatus([], CATEGORIES, hundred), 'checkin-100');
+  assert.equal(status.current, 100);
+  assert.equal(Core.longestCheckInStreak(hundred), 1);
   assert.equal(status.complete, true);
-
-  status = statusOf(
-    Core.taskStatus(
-      [entry({ currency: 'USD' }), entry({ currency: 'USD' }), entry({ currency: 'USD' })],
-      CATEGORIES,
-      []
-    ),
-    'currency-3'
-  );
-  assert.equal(status.current, 1);
-  assert.equal(status.complete, false);
-
-  status = statusOf(
-    Core.taskStatus([entry({ currency: 'usd' }), entry({ currency: 'EUR' })], CATEGORIES, []),
-    'currency-3'
-  );
-  assert.equal(status.current, 2);
-  assert.equal(status.complete, false);
 });
 
 test('走遍十地：9 个不同地点不完成、10 个完成，空白/超长/保留名不计', () => {
@@ -532,19 +523,24 @@ test('签到半月：连续 13 天不完成、14 天完成，断档只取最长'
   assert.equal(status.complete, false);
 });
 
-test('新增任务 currency-3 的领取幂等与 task 事件清洗生效', () => {
-  const mixed = [entry({ currency: 'USD' }), entry({ currency: 'EUR' }), entry()];
-  const first = Core.claimTask(mixed, CATEGORIES, [], 'currency-3', '');
+test('新增任务 checkin-100 的领取幂等与 task 事件清洗生效', () => {
+  const start = Date.UTC(2026, 0, 1) / 86400000;
+  const events = [];
+  for (let i = 0; i < 100; i += 1) {
+    const date = new Date((start + i * 2) * 86400000).toISOString().slice(0, 10);
+    events.push(checkinEvent(date));
+  }
+  const first = Core.claimTask([], CATEGORIES, events, 'checkin-100', '');
   assert.equal(first.status, 'ok');
   assert.deepEqual(first.event, {
-    id: 'task:currency-3',
+    id: 'task:checkin-100',
     type: 'task',
-    task: 'currency-3',
-    amount: 20,
+    task: 'checkin-100',
+    amount: 60,
     at: ''
   });
-  assert.equal(Core.pointsBalance(first.events), 20);
-  const again = Core.claimTask(mixed, CATEGORIES, first.events, 'currency-3', '');
+  assert.equal(Core.pointsBalance(first.events), 1060);
+  const again = Core.claimTask([], CATEGORIES, first.events, 'checkin-100', '');
   assert.equal(again.status, 'claimed');
   assert.deepEqual(again.events, first.events);
 
@@ -553,14 +549,14 @@ test('新增任务 currency-3 的领取幂等与 task 事件清洗生效', () =>
     events: [
       first.event,
       first.event,
-      { id: 'task:place-kinds-10', type: 'task', task: 'place-kinds-10', amount: 25, at: '' },
-      { id: 'task:place-bad', type: 'task', task: 'place-kinds-10', amount: 20, at: '' },
-      { id: 'task:streak-14', type: 'task', task: 'streak-14', amount: 60, at: '' }
+      { id: 'task:day-5', type: 'task', task: 'day-5', amount: 20, at: '' },
+      { id: 'task:day-bad', type: 'task', task: 'day-5', amount: 10, at: '' },
+      { id: 'task:place-kinds-10', type: 'task', task: 'place-kinds-10', amount: 25, at: '' }
     ]
   });
   assert.deepEqual(
     clean.events.map((event) => event.id + ':' + event.amount),
-    ['task:currency-3:20', 'task:place-kinds-10:25', 'task:streak-14:60']
+    ['task:checkin-100:60', 'task:day-5:20', 'task:place-kinds-10:25']
   );
 });
 
@@ -639,21 +635,26 @@ test('三人账本：2 个记账人不完成、3 个完成', () => {
   assert.equal(status.complete, true);
 });
 
-test('六币齐全：5 种币种不完成、6 种完成，缺 currency 按 CNY 计入', () => {
-  const five = ['USD', 'EUR', 'HKD', 'JPY', 'GBP'].map((currency) => entry({ currency }));
-  let status = statusOf(Core.taskStatus(five, CATEGORIES, []), 'currency-all');
-  assert.equal(status.current, 5);
+test('单日五笔：同一天 4 笔不完成、5 笔完成，跨天不合并', () => {
+  const four = entries(4, { date: '2026-12-08' });
+  let status = statusOf(Core.taskStatus(four, CATEGORIES, []), 'day-5');
+  assert.equal(status.current, 4);
   assert.equal(status.complete, false);
 
-  const six = five.concat([entry({ currency: 'CNY' })]);
-  status = statusOf(Core.taskStatus(six, CATEGORIES, []), 'currency-all');
-  assert.equal(status.current, 6);
+  const five = four.concat([entry({ date: '2026-12-08' })]);
+  status = statusOf(Core.taskStatus(five, CATEGORIES, []), 'day-5');
+  assert.equal(status.current, 5);
   assert.equal(status.complete, true);
 
-  const sixFromMissing = five.concat([entry()]);
-  status = statusOf(Core.taskStatus(sixFromMissing, CATEGORIES, []), 'currency-all');
-  assert.equal(status.current, 6);
-  assert.equal(status.complete, true);
+  const start = Date.UTC(2026, 0, 1) / 86400000;
+  const spread = [];
+  for (let i = 0; i < 5; i += 1) {
+    const date = new Date((start + i) * 86400000).toISOString().slice(0, 10);
+    spread.push(entry({ date }));
+  }
+  status = statusOf(Core.taskStatus(spread, CATEGORIES, []), 'day-5');
+  assert.equal(status.current, 1);
+  assert.equal(status.complete, false);
 });
 
 test('新增任务 weekday-all 的领取幂等与 task 事件清洗生效', () => {
@@ -679,12 +680,12 @@ test('新增任务 weekday-all 的领取幂等与 task 事件清洗生效', () =
       first.event,
       { id: 'task:year-100', type: 'task', task: 'year-100', amount: 60, at: '' },
       { id: 'task:year-bad', type: 'task', task: 'year-100', amount: 30, at: '' },
-      { id: 'task:currency-all', type: 'task', task: 'currency-all', amount: 40, at: '' }
+      { id: 'task:day-5', type: 'task', task: 'day-5', amount: 20, at: '' }
     ]
   });
   assert.deepEqual(
     clean.events.map((event) => event.id + ':' + event.amount),
-    ['task:weekday-all:20', 'task:year-100:60', 'task:currency-all:40']
+    ['task:weekday-all:20', 'task:year-100:60', 'task:day-5:20']
   );
 });
 

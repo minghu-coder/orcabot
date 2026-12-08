@@ -1633,8 +1633,8 @@
       'task.checkin-30.description': '累计签到满 30 天',
       'task.shop-1.name': '皮肤收藏家',
       'task.shop-1.description': '兑换过至少 1 个付费皮肤',
-      'task.currency-3.name': '多币种玩家',
-      'task.currency-3.description': '至少 3 种币种各有 1 笔记录',
+      'task.checkin-100.name': '百日签到',
+      'task.checkin-100.description': '不同日期累计签到满 100 天',
       'task.place-kinds-10.name': '走遍十地',
       'task.place-kinds-10.description': '记录过 10 个不同地点',
       'task.streak-14.name': '签到半月',
@@ -1647,8 +1647,8 @@
       'task.streak-entries-7.description': '最长连续记账满 7 天',
       'task.bookkeeper-3.name': '三人账本',
       'task.bookkeeper-3.description': '至少 3 个记账人各有记录',
-      'task.currency-all.name': '六币齐全',
-      'task.currency-all.description': '六种币种各记过至少 1 笔',
+      'task.day-5.name': '单日五笔',
+      'task.day-5.description': '同一天记录满 5 笔',
       'shop.locked': '需要 {price} 积分兑换',
       'shop.owned': '已拥有',
       'lang.listLabel': '语言列表',
@@ -1882,8 +1882,8 @@
       'task.checkin-30.description': 'Check in on 30 different days',
       'task.shop-1.name': 'Skin collector',
       'task.shop-1.description': 'Unlock at least one paid skin',
-      'task.currency-3.name': 'Currency player',
-      'task.currency-3.description': 'Record entries in at least 3 currencies',
+      'task.checkin-100.name': 'Hundred check-ins',
+      'task.checkin-100.description': 'Check in on 100 different days',
       'task.place-kinds-10.name': 'Ten places',
       'task.place-kinds-10.description': 'Record 10 different places',
       'task.streak-14.name': 'Two-week streak',
@@ -1896,8 +1896,8 @@
       'task.streak-entries-7.description': 'Record entries on 7 consecutive days',
       'task.bookkeeper-3.name': 'Three keepers',
       'task.bookkeeper-3.description': 'Have entries from at least 3 bookkeepers',
-      'task.currency-all.name': 'All six currencies',
-      'task.currency-all.description': 'Use all six currencies at least once',
+      'task.day-5.name': 'Five-a-day',
+      'task.day-5.description': 'Record 5 entries on the same day',
       'shop.locked': 'Unlock for {price} points',
       'shop.owned': 'Owned',
       'lang.listLabel': 'Language list',
@@ -2691,14 +2691,14 @@
     Object.freeze({ id: 'category-20', metric: 'top-category', target: 20, reward: 20 }),
     Object.freeze({ id: 'checkin-30', metric: 'checkin-days', target: 30, reward: 30 }),
     Object.freeze({ id: 'shop-1', metric: 'owned-skins', target: 1, reward: 15 }),
-    Object.freeze({ id: 'currency-3', metric: 'currencies', target: 3, reward: 20 }),
+    Object.freeze({ id: 'checkin-100', metric: 'checkin-days', target: 100, reward: 60 }),
     Object.freeze({ id: 'place-kinds-10', metric: 'place-kinds', target: 10, reward: 25 }),
     Object.freeze({ id: 'streak-14', metric: 'checkin-streak', target: 14, reward: 60 }),
     Object.freeze({ id: 'weekday-all', metric: 'weekdays', target: 5, reward: 20 }),
     Object.freeze({ id: 'year-100', metric: 'same-year', target: 100, reward: 60 }),
     Object.freeze({ id: 'streak-entries-7', metric: 'entry-streak', target: 7, reward: 30 }),
     Object.freeze({ id: 'bookkeeper-3', metric: 'bookkeepers', target: 3, reward: 20 }),
-    Object.freeze({ id: 'currency-all', metric: 'currencies', target: 6, reward: 40 })
+    Object.freeze({ id: 'day-5', metric: 'same-day', target: 5, reward: 20 })
   ]);
   var TASK_VALUES = Object.freeze(
     TASKS.map(function (task) {
@@ -2922,15 +2922,6 @@
     }
     if (task.metric === 'owned-skins') {
       return { current: ownedSkins(events).length - 1, target: task.target };
-    }
-    if (task.metric === 'currencies') {
-      var codes = Object.create(null);
-      for (i = 0; i < entries.length; i++) {
-        if (entries[i]) {
-          codes[normalizeCurrency(entries[i].currency)] = true;
-        }
-      }
-      return { current: Object.keys(codes).length, target: task.target };
     }
     if (task.metric === 'place-kinds') {
       var places = Object.create(null);
