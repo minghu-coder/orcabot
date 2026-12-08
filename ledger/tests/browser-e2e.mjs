@@ -4407,6 +4407,23 @@ async function main() {
       JSON.stringify({ balance: poorView.pointsBalance, toast: poorView.toastText })
     );
 
+    const toastLayer = await cdp.evaluate(`(() => {
+      const toast = document.querySelector('.toast');
+      const backdrop = document.querySelector('.modal-backdrop:not([hidden])');
+      const rect = toast.getBoundingClientRect();
+      const top = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+      return {
+        toastZ: Number(getComputedStyle(toast).zIndex),
+        modalZ: backdrop ? Number(getComputedStyle(backdrop).zIndex) : 0,
+        topmost: !!top && toast.contains(top)
+      };
+    })()`);
+    check(
+      '家园面板打开时提示 toast 呈现在模态层之上可见',
+      toastLayer.topmost && toastLayer.toastZ > toastLayer.modalZ,
+      JSON.stringify(toastLayer)
+    );
+
     await cdp.evaluate(`(() => {
       const Core = window.LedgerCore;
       const stored = JSON.parse(localStorage.getItem(Core.POINTS_STORAGE_KEY));
