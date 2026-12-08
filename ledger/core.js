@@ -1633,6 +1633,22 @@
       'task.checkin-30.description': '累计签到满 30 天',
       'task.shop-1.name': '皮肤收藏家',
       'task.shop-1.description': '兑换过至少 1 个付费皮肤',
+      'task.checkin-100.name': '百日签到',
+      'task.checkin-100.description': '不同日期累计签到满 100 天',
+      'task.place-kinds-10.name': '走遍十地',
+      'task.place-kinds-10.description': '记录过 10 个不同地点',
+      'task.streak-14.name': '签到半月',
+      'task.streak-14.description': '最长连续签到满 14 天',
+      'task.weekday-all.name': '工作日全勤',
+      'task.weekday-all.description': '周一至周五各记过至少 1 笔',
+      'task.year-100.name': '年度冲刺',
+      'task.year-100.description': '同一自然年记录满 100 笔',
+      'task.streak-entries-7.name': '记账连击',
+      'task.streak-entries-7.description': '最长连续记账满 7 天',
+      'task.bookkeeper-3.name': '三人账本',
+      'task.bookkeeper-3.description': '至少 3 个记账人各有记录',
+      'task.day-5.name': '单日五笔',
+      'task.day-5.description': '同一天记录满 5 笔',
       'shop.locked': '需要 {price} 积分兑换',
       'shop.owned': '已拥有',
       'lang.listLabel': '语言列表',
@@ -1866,6 +1882,22 @@
       'task.checkin-30.description': 'Check in on 30 different days',
       'task.shop-1.name': 'Skin collector',
       'task.shop-1.description': 'Unlock at least one paid skin',
+      'task.checkin-100.name': 'Hundred check-ins',
+      'task.checkin-100.description': 'Check in on 100 different days',
+      'task.place-kinds-10.name': 'Ten places',
+      'task.place-kinds-10.description': 'Record 10 different places',
+      'task.streak-14.name': 'Two-week streak',
+      'task.streak-14.description': 'Reach a 14-day check-in streak',
+      'task.weekday-all.name': 'Weekday sweep',
+      'task.weekday-all.description': 'Record an entry on every weekday',
+      'task.year-100.name': 'Year sprint',
+      'task.year-100.description': 'Record 100 entries in one calendar year',
+      'task.streak-entries-7.name': 'Entry streak',
+      'task.streak-entries-7.description': 'Record entries on 7 consecutive days',
+      'task.bookkeeper-3.name': 'Three keepers',
+      'task.bookkeeper-3.description': 'Have entries from at least 3 bookkeepers',
+      'task.day-5.name': 'Five-a-day',
+      'task.day-5.description': 'Record 5 entries on the same day',
       'shop.locked': 'Unlock for {price} points',
       'shop.owned': 'Owned',
       'lang.listLabel': 'Language list',
@@ -2658,7 +2690,15 @@
     Object.freeze({ id: 'weather-all', metric: 'weather-kinds', target: 5, reward: 20 }),
     Object.freeze({ id: 'category-20', metric: 'top-category', target: 20, reward: 20 }),
     Object.freeze({ id: 'checkin-30', metric: 'checkin-days', target: 30, reward: 30 }),
-    Object.freeze({ id: 'shop-1', metric: 'owned-skins', target: 1, reward: 15 })
+    Object.freeze({ id: 'shop-1', metric: 'owned-skins', target: 1, reward: 15 }),
+    Object.freeze({ id: 'checkin-100', metric: 'checkin-days', target: 100, reward: 60 }),
+    Object.freeze({ id: 'place-kinds-10', metric: 'place-kinds', target: 10, reward: 25 }),
+    Object.freeze({ id: 'streak-14', metric: 'checkin-streak', target: 14, reward: 60 }),
+    Object.freeze({ id: 'weekday-all', metric: 'weekdays', target: 5, reward: 20 }),
+    Object.freeze({ id: 'year-100', metric: 'same-year', target: 100, reward: 60 }),
+    Object.freeze({ id: 'streak-entries-7', metric: 'entry-streak', target: 7, reward: 30 }),
+    Object.freeze({ id: 'bookkeeper-3', metric: 'bookkeepers', target: 3, reward: 20 }),
+    Object.freeze({ id: 'day-5', metric: 'same-day', target: 5, reward: 20 })
   ]);
   var TASK_VALUES = Object.freeze(
     TASKS.map(function (task) {
@@ -2713,7 +2753,10 @@
    * 最长连续签到天数：只看事件 id 里带合法日期的 checkin 事件，与“今天”无关。
    */
   function longestCheckInStreak(events) {
-    var dates = checkInDays(events);
+    return longestConsecutiveDays(checkInDays(events));
+  }
+
+  function longestConsecutiveDays(dates) {
     var best = 0;
     var run = 0;
     var previous = null;
@@ -2726,6 +2769,18 @@
       previous = current;
     }
     return best;
+  }
+
+  function entryDays(entries) {
+    var days = Object.create(null);
+    for (var i = 0; i < entries.length; i++) {
+      var record = entries[i];
+      if (!record || !isValidDateString(record.date)) {
+        continue;
+      }
+      days[record.date] = true;
+    }
+    return Object.keys(days).sort();
   }
 
   function measureTask(task, entries, categories, events) {
@@ -2868,6 +2923,60 @@
     if (task.metric === 'owned-skins') {
       return { current: ownedSkins(events).length - 1, target: task.target };
     }
+    if (task.metric === 'place-kinds') {
+      var places = Object.create(null);
+      for (i = 0; i < entries.length; i++) {
+        var placed = entries[i];
+        if (!placed) {
+          continue;
+        }
+        var place = normalizePlace(placed.place);
+        if (place === '' || RESERVED_PLACE_KEYS.indexOf(placeKey(place)) >= 0) {
+          continue;
+        }
+        places[place] = true;
+      }
+      return { current: Object.keys(places).length, target: task.target };
+    }
+    if (task.metric === 'weekdays') {
+      var weekdays = Object.create(null);
+      for (i = 0; i < entries.length; i++) {
+        var workday = entries[i];
+        if (!workday || !isValidDateString(workday.date)) {
+          continue;
+        }
+        var workParts = workday.date.split('-');
+        var weekday = new Date(
+          Date.UTC(Number(workParts[0]), Number(workParts[1]) - 1, Number(workParts[2]))
+        ).getUTCDay();
+        if (weekday >= 1 && weekday <= 5) {
+          weekdays[weekday] = true;
+        }
+      }
+      return { current: Object.keys(weekdays).length, target: task.target };
+    }
+    if (task.metric === 'same-year') {
+      var years = Object.create(null);
+      for (i = 0; i < entries.length; i++) {
+        var yearly = entries[i];
+        if (!yearly || !isValidDateString(yearly.date)) {
+          continue;
+        }
+        var year = yearly.date.slice(0, 4);
+        years[year] = (years[year] || 0) + 1;
+      }
+      var mostInYear = 0;
+      var yearKeys = Object.keys(years);
+      for (i = 0; i < yearKeys.length; i++) {
+        if (years[yearKeys[i]] > mostInYear) {
+          mostInYear = years[yearKeys[i]];
+        }
+      }
+      return { current: mostInYear, target: task.target };
+    }
+    if (task.metric === 'entry-streak') {
+      return { current: longestConsecutiveDays(entryDays(entries)), target: task.target };
+    }
     if (task.metric === 'checkin-streak') {
       return { current: longestCheckInStreak(events), target: task.target };
     }
@@ -2891,7 +3000,7 @@
   }
 
   /**
-   * 20 个任务的当前状态：进度、是否完成、是否已领取。
+   * 28 个任务的当前状态：进度、是否完成、是否已领取。
    * @param {Array} entries
    * @param {Array} categories 当前分类配置
    * @param {Array} events 积分事件日志

@@ -8,7 +8,7 @@ export async function run(ctx) {
         id: 'journey-task-' + i,
         amount: 100 + i,
         category: categories[i % categories.length],
-        date: i === 0 ? '2026-12-05' : i === 1 ? '2026-12-06' : '2026-12-0' + ((i % 5) + 1),
+        date: i === 0 ? '2026-12-05' : i === 1 ? '2026-12-06' : i === 2 ? '2026-12-07' : '2026-12-0' + ((i % 5) + 1),
         note: '任务 ' + i,
         bookkeeper: i % 2 === 0 ? '我' : '小明',
         mood: 'happy',
@@ -49,12 +49,12 @@ export async function run(ctx) {
   await ctx.eval("(() => { document.getElementById('tasks-open').click(); return true; })()");
   view = await ctx.snapshot();
   ctx.expect(
-    '任务面板列出 20 个任务，id 与注册表一致',
+    '任务面板列出 28 个任务，id 与注册表一致',
     view.tasksVisible &&
       view.tasksTitle === '任务' &&
-      view.tasks.length === 20 &&
+      view.tasks.length === 28 &&
       view.tasks.map((task) => task.id).join(',') ===
-        'entry-10,entry-50,entry-100,mood-10,weather-10,place-10,checkin-7,category-all,bookkeeper-2,weekend,note-10,big-100,day-3,month-30,days-30,mood-all,weather-all,category-20,checkin-30,shop-1',
+        'entry-10,entry-50,entry-100,mood-10,weather-10,place-10,checkin-7,category-all,bookkeeper-2,weekend,note-10,big-100,day-3,month-30,days-30,mood-all,weather-all,category-20,checkin-30,shop-1,checkin-100,place-kinds-10,streak-14,weekday-all,year-100,streak-entries-7,bookkeeper-3,day-5',
     JSON.stringify(view.tasks.map((task) => task.id))
   );
   ctx.expect(
@@ -72,12 +72,20 @@ export async function run(ctx) {
       taskOf(view, 'big-100').progress === '0/1' &&
       taskOf(view, 'day-3').progress === '3/3' &&
       taskOf(view, 'month-30').progress === '10/30' &&
-      taskOf(view, 'days-30').progress === '6/30' &&
+      taskOf(view, 'days-30').progress === '7/30' &&
       taskOf(view, 'mood-all').progress === '1/4' &&
       taskOf(view, 'weather-all').progress === '1/5' &&
       taskOf(view, 'category-20').progress === '2/20' &&
       taskOf(view, 'checkin-30').progress === '7/30' &&
-      taskOf(view, 'shop-1').progress === '0/1',
+      taskOf(view, 'shop-1').progress === '0/1' &&
+      taskOf(view, 'checkin-100').progress === '7/100' &&
+      taskOf(view, 'place-kinds-10').progress === '1/10' &&
+      taskOf(view, 'streak-14').progress === '7/14' &&
+      taskOf(view, 'weekday-all').progress === '5/5' &&
+      taskOf(view, 'year-100').progress === '10/100' &&
+      taskOf(view, 'streak-entries-7').progress === '7/7' &&
+      taskOf(view, 'bookkeeper-3').progress === '2/3' &&
+      taskOf(view, 'day-5').progress === '3/5',
     JSON.stringify(view.tasks.map((task) => task.id + ':' + task.progress))
   );
   ctx.expect(
@@ -86,6 +94,7 @@ export async function run(ctx) {
       taskOf(view, 'entry-10').claimLabel === '领取 +10' &&
       taskOf(view, 'note-10').status === '可领取' &&
       taskOf(view, 'note-10').claimLabel === '领取 +15' &&
+      taskOf(view, 'weekday-all').claimLabel === '领取 +20' &&
       taskOf(view, 'day-3').status === '可领取' &&
       taskOf(view, 'entry-50').status === '进行中' &&
       taskOf(view, 'entry-50').claimable === false,
@@ -152,6 +161,26 @@ export async function run(ctx) {
   );
   await ctx.frame();
 
+  await ctx.eval(
+    "(() => { document.querySelector('#task-list .task-item[data-task-id=\"weekday-all\"] button[data-action=\"claim\"]').click(); return true; })()"
+  );
+  view = await ctx.snapshot();
+  const weekdayEvents = JSON.parse(view.storedPoints).events;
+  const weekdayEvent = weekdayEvents[weekdayEvents.length - 1];
+  ctx.expect(
+    '领取工作日全勤任务 weekday-all 即时加 20 分并写入 task 事件',
+    view.pointsBalance === '115' &&
+      view.toast.visible &&
+      view.toast.text === '已领取「工作日全勤」+20 积分' &&
+      weekdayEvents.length === 10 &&
+      weekdayEvent.id === 'task:weekday-all' &&
+      weekdayEvent.type === 'task' &&
+      weekdayEvent.task === 'weekday-all' &&
+      weekdayEvent.amount === 20,
+    JSON.stringify({ balance: view.pointsBalance, event: weekdayEvent })
+  );
+  await ctx.frame();
+
   const repeat = await ctx.eval(`(() => {
     const Core = window.LedgerCore;
     const entries = JSON.parse(localStorage.getItem(Core.STORAGE_KEY)).entries;
@@ -162,7 +191,7 @@ export async function run(ctx) {
   })()`);
   ctx.expect(
     '重复领取无效：状态为 claimed，事件数不变',
-    repeat.status === 'claimed' && repeat.count === 9,
+    repeat.status === 'claimed' && repeat.count === 10,
     JSON.stringify(repeat)
   );
 
@@ -171,12 +200,14 @@ export async function run(ctx) {
   view = await ctx.snapshot();
   ctx.expect(
     '刷新后领取结果与余额保留',
-    view.pointsBalance === '95' &&
+    view.pointsBalance === '115' &&
       taskOf(view, 'entry-10').status === '已领取' &&
       taskOf(view, 'entry-10').claimed === true &&
       taskOf(view, 'entry-10').claimable === false &&
       taskOf(view, 'note-10').status === '已领取' &&
-      taskOf(view, 'note-10').claimed === true,
+      taskOf(view, 'note-10').claimed === true &&
+      taskOf(view, 'weekday-all').status === '已领取' &&
+      taskOf(view, 'weekday-all').claimed === true,
     JSON.stringify({ balance: view.pointsBalance, status: taskOf(view, 'entry-10').status })
   );
   await ctx.frame();
@@ -195,6 +226,23 @@ export async function run(ctx) {
       taskOf(view, 'entry-10').status === 'Claimed' &&
       taskOf(view, 'note-10').name === 'Note habit' &&
       taskOf(view, 'note-10').status === 'Claimed' &&
+      taskOf(view, 'checkin-100').name === 'Hundred check-ins' &&
+      taskOf(view, 'checkin-100').progress === '7/100' &&
+      taskOf(view, 'checkin-100').status === 'In progress' &&
+      taskOf(view, 'day-5').name === 'Five-a-day' &&
+      taskOf(view, 'day-5').progress === '3/5' &&
+      taskOf(view, 'day-5').status === 'In progress' &&
+      taskOf(view, 'weekday-all').status === 'Claimed' &&
+      taskOf(view, 'year-100').name === 'Year sprint' &&
+      taskOf(view, 'year-100').status === 'In progress' &&
+      taskOf(view, 'streak-entries-7').name === 'Entry streak' &&
+      taskOf(view, 'streak-entries-7').progress === '7/7' &&
+      taskOf(view, 'bookkeeper-3').name === 'Three keepers' &&
+      taskOf(view, 'day-5').name === 'Five-a-day' &&
+      taskOf(view, 'place-kinds-10').name === 'Ten places' &&
+      taskOf(view, 'place-kinds-10').status === 'In progress' &&
+      taskOf(view, 'streak-14').name === 'Two-week streak' &&
+      taskOf(view, 'streak-14').status === 'In progress' &&
       taskOf(view, 'day-3').status === 'Ready to claim' &&
       taskOf(view, 'day-3').claimLabel === 'Claim +10' &&
       taskOf(view, 'mood-10').status === 'Ready to claim' &&

@@ -56,8 +56,8 @@ function checkinEvent(date) {
   return { id: 'checkin:' + date, type: 'checkin', amount: 10, at: '' };
 }
 
-test('任务注册表固定 20 项，既有 10 项顺序与奖励不变', () => {
-  assert.equal(Core.TASKS.length, 20);
+test('任务注册表固定 28 项，既有 23 项顺序与奖励不变', () => {
+  assert.equal(Core.TASKS.length, 28);
   assert.deepEqual(Core.TASK_VALUES, [
     'entry-10',
     'entry-50',
@@ -78,7 +78,15 @@ test('任务注册表固定 20 项，既有 10 项顺序与奖励不变', () => 
     'weather-all',
     'category-20',
     'checkin-30',
-    'shop-1'
+    'shop-1',
+    'checkin-100',
+    'place-kinds-10',
+    'streak-14',
+    'weekday-all',
+    'year-100',
+    'streak-entries-7',
+    'bookkeeper-3',
+    'day-5'
   ]);
   const rewards = {};
   Core.TASKS.forEach((task) => {
@@ -104,7 +112,15 @@ test('任务注册表固定 20 项，既有 10 项顺序与奖励不变', () => 
     'weather-all': 20,
     'category-20': 20,
     'checkin-30': 30,
-    'shop-1': 15
+    'shop-1': 15,
+    'checkin-100': 60,
+    'place-kinds-10': 25,
+    'streak-14': 60,
+    'weekday-all': 20,
+    'year-100': 60,
+    'streak-entries-7': 30,
+    'bookkeeper-3': 20,
+    'day-5': 20
   });
   assert.equal(Core.taskInfo('entry-10').id, 'entry-10');
   assert.equal(Core.taskInfo('missing'), null);
@@ -435,6 +451,244 @@ test('皮肤收藏家：没有 spend 事件不完成，兑换 1 个付费皮肤�
   assert.equal(status.complete, true);
 });
 
+test('百日签到：99 个不同日期不完成、100 个完成，不要求连续', () => {
+  const start = Date.UTC(2026, 0, 1) / 86400000;
+  const dateAt = (index) => new Date((start + index * 2) * 86400000).toISOString().slice(0, 10);
+
+  const ninetyNine = [];
+  for (let i = 0; i < 99; i += 1) {
+    ninetyNine.push(checkinEvent(dateAt(i)));
+  }
+  ninetyNine.push(checkinEvent(dateAt(0)));
+  let status = statusOf(Core.taskStatus([], CATEGORIES, ninetyNine), 'checkin-100');
+  assert.equal(status.current, 99);
+  assert.equal(status.complete, false);
+
+  const hundred = [];
+  for (let i = 0; i < 100; i += 1) {
+    hundred.push(checkinEvent(dateAt(i)));
+  }
+  status = statusOf(Core.taskStatus([], CATEGORIES, hundred), 'checkin-100');
+  assert.equal(status.current, 100);
+  assert.equal(Core.longestCheckInStreak(hundred), 1);
+  assert.equal(status.complete, true);
+});
+
+test('走遍十地：9 个不同地点不完成、10 个完成，空白/超长/保留名不计', () => {
+  const nine = [];
+  for (let i = 0; i < 9; i += 1) {
+    nine.push(entry({ place: '地点' + i }));
+  }
+  nine.push(entry({ place: '地点0' }));
+  nine.push(entry({ place: '   ' }));
+  nine.push(entry({ place: '未记录' }));
+  nine.push(entry({ place: '__unrecorded__' }));
+  nine.push(entry({ place: 'x'.repeat(21) }));
+  let status = statusOf(Core.taskStatus(nine, CATEGORIES, []), 'place-kinds-10');
+  assert.equal(status.current, 9);
+  assert.equal(status.complete, false);
+
+  const ten = nine.concat([entry({ place: '地点9' })]);
+  status = statusOf(Core.taskStatus(ten, CATEGORIES, []), 'place-kinds-10');
+  assert.equal(status.current, 10);
+  assert.equal(status.complete, true);
+});
+
+test('签到半月：连续 13 天不完成、14 天完成，断档只取最长', () => {
+  const start = Date.UTC(2026, 0, 1) / 86400000;
+  const dateAt = (index) => new Date((start + index) * 86400000).toISOString().slice(0, 10);
+
+  const thirteen = [];
+  for (let i = 0; i < 13; i += 1) {
+    thirteen.push(checkinEvent(dateAt(i)));
+  }
+  let status = statusOf(Core.taskStatus([], CATEGORIES, thirteen), 'streak-14');
+  assert.equal(status.current, 13);
+  assert.equal(status.complete, false);
+
+  const fourteen = thirteen.concat([checkinEvent(dateAt(13))]);
+  status = statusOf(Core.taskStatus([], CATEGORIES, fourteen), 'streak-14');
+  assert.equal(status.current, 14);
+  assert.equal(status.complete, true);
+
+  const broken = [];
+  for (let i = 0; i < 7; i += 1) {
+    broken.push(checkinEvent(dateAt(i)));
+  }
+  for (let i = 9; i < 16; i += 1) {
+    broken.push(checkinEvent(dateAt(i)));
+  }
+  status = statusOf(Core.taskStatus([], CATEGORIES, broken), 'streak-14');
+  assert.equal(status.current, 7);
+  assert.equal(status.complete, false);
+});
+
+test('新增任务 checkin-100 的领取幂等与 task 事件清洗生效', () => {
+  const start = Date.UTC(2026, 0, 1) / 86400000;
+  const events = [];
+  for (let i = 0; i < 100; i += 1) {
+    const date = new Date((start + i * 2) * 86400000).toISOString().slice(0, 10);
+    events.push(checkinEvent(date));
+  }
+  const first = Core.claimTask([], CATEGORIES, events, 'checkin-100', '');
+  assert.equal(first.status, 'ok');
+  assert.deepEqual(first.event, {
+    id: 'task:checkin-100',
+    type: 'task',
+    task: 'checkin-100',
+    amount: 60,
+    at: ''
+  });
+  assert.equal(Core.pointsBalance(first.events), 1060);
+  const again = Core.claimTask([], CATEGORIES, first.events, 'checkin-100', '');
+  assert.equal(again.status, 'claimed');
+  assert.deepEqual(again.events, first.events);
+
+  const clean = Core.sanitizePoints({
+    version: 1,
+    events: [
+      first.event,
+      first.event,
+      { id: 'task:day-5', type: 'task', task: 'day-5', amount: 20, at: '' },
+      { id: 'task:day-bad', type: 'task', task: 'day-5', amount: 10, at: '' },
+      { id: 'task:place-kinds-10', type: 'task', task: 'place-kinds-10', amount: 25, at: '' }
+    ]
+  });
+  assert.deepEqual(
+    clean.events.map((event) => event.id + ':' + event.amount),
+    ['task:checkin-100:60', 'task:day-5:20', 'task:place-kinds-10:25']
+  );
+});
+
+test('工作日全勤：4 个工作日不完成、5 个完成，周末不算', () => {
+  const four = ['2026-01-05', '2026-01-06', '2026-01-07', '2026-01-08'].map((date) =>
+    entry({ date })
+  );
+  four.push(entry({ date: '2026-01-10' }));
+  four.push(entry({ date: '2026-01-11' }));
+  let status = statusOf(Core.taskStatus(four, CATEGORIES, []), 'weekday-all');
+  assert.equal(status.current, 4);
+  assert.equal(status.complete, false);
+
+  const five = four.concat([entry({ date: '2026-01-09' })]);
+  status = statusOf(Core.taskStatus(five, CATEGORIES, []), 'weekday-all');
+  assert.equal(status.current, 5);
+  assert.equal(status.complete, true);
+});
+
+test('年度冲刺：同年 99 笔不完成、100 笔完成，跨年不合并', () => {
+  let status = statusOf(Core.taskStatus(entries(99), CATEGORIES, []), 'year-100');
+  assert.equal(status.current, 99);
+  assert.equal(status.complete, false);
+
+  status = statusOf(Core.taskStatus(entries(100), CATEGORIES, []), 'year-100');
+  assert.equal(status.current, 100);
+  assert.equal(status.complete, true);
+
+  const split = entries(60, { date: '2025-06-01' }).concat(
+    entries(60, { date: '2026-06-01' })
+  );
+  status = statusOf(Core.taskStatus(split, CATEGORIES, []), 'year-100');
+  assert.equal(status.current, 60);
+  assert.equal(status.complete, false);
+});
+
+test('记账连击：连续 6 天不完成、7 天完成，断档重计', () => {
+  const start = Date.UTC(2026, 0, 1) / 86400000;
+  const dateAt = (index) => new Date((start + index) * 86400000).toISOString().slice(0, 10);
+
+  const six = [];
+  for (let i = 0; i < 6; i += 1) {
+    six.push(entry({ date: dateAt(i) }));
+  }
+  six.push(entry({ date: dateAt(0) }));
+  let status = statusOf(Core.taskStatus(six, CATEGORIES, []), 'streak-entries-7');
+  assert.equal(status.current, 6);
+  assert.equal(status.complete, false);
+
+  const seven = six.concat([entry({ date: dateAt(6) })]);
+  status = statusOf(Core.taskStatus(seven, CATEGORIES, []), 'streak-entries-7');
+  assert.equal(status.current, 7);
+  assert.equal(status.complete, true);
+
+  const broken = [];
+  for (let i = 0; i < 3; i += 1) {
+    broken.push(entry({ date: dateAt(i) }));
+  }
+  for (let i = 5; i < 9; i += 1) {
+    broken.push(entry({ date: dateAt(i) }));
+  }
+  status = statusOf(Core.taskStatus(broken, CATEGORIES, []), 'streak-entries-7');
+  assert.equal(status.current, 4);
+  assert.equal(status.complete, false);
+});
+
+test('三人账本：2 个记账人不完成、3 个完成', () => {
+  const two = entries(5, { bookkeeper: '我' }).concat(entries(5, { bookkeeper: '小明' }));
+  let status = statusOf(Core.taskStatus(two, CATEGORIES, []), 'bookkeeper-3');
+  assert.equal(status.current, 2);
+  assert.equal(status.complete, false);
+
+  const three = two.concat(entries(5, { bookkeeper: '小红' }));
+  status = statusOf(Core.taskStatus(three, CATEGORIES, []), 'bookkeeper-3');
+  assert.equal(status.current, 3);
+  assert.equal(status.complete, true);
+});
+
+test('单日五笔：同一天 4 笔不完成、5 笔完成，跨天不合并', () => {
+  const four = entries(4, { date: '2026-12-08' });
+  let status = statusOf(Core.taskStatus(four, CATEGORIES, []), 'day-5');
+  assert.equal(status.current, 4);
+  assert.equal(status.complete, false);
+
+  const five = four.concat([entry({ date: '2026-12-08' })]);
+  status = statusOf(Core.taskStatus(five, CATEGORIES, []), 'day-5');
+  assert.equal(status.current, 5);
+  assert.equal(status.complete, true);
+
+  const start = Date.UTC(2026, 0, 1) / 86400000;
+  const spread = [];
+  for (let i = 0; i < 5; i += 1) {
+    const date = new Date((start + i) * 86400000).toISOString().slice(0, 10);
+    spread.push(entry({ date }));
+  }
+  status = statusOf(Core.taskStatus(spread, CATEGORIES, []), 'day-5');
+  assert.equal(status.current, 1);
+  assert.equal(status.complete, false);
+});
+
+test('新增任务 weekday-all 的领取幂等与 task 事件清洗生效', () => {
+  const week = ['2026-01-05', '2026-01-06', '2026-01-07', '2026-01-08', '2026-01-09'].map(
+    (date) => entry({ date })
+  );
+  const first = Core.claimTask(week, CATEGORIES, [], 'weekday-all', '');
+  assert.equal(first.status, 'ok');
+  assert.deepEqual(first.event, {
+    id: 'task:weekday-all',
+    type: 'task',
+    task: 'weekday-all',
+    amount: 20,
+    at: ''
+  });
+  assert.equal(Core.pointsBalance(first.events), 20);
+  assert.equal(Core.claimTask(week, CATEGORIES, first.events, 'weekday-all', '').status, 'claimed');
+
+  const clean = Core.sanitizePoints({
+    version: 1,
+    events: [
+      first.event,
+      first.event,
+      { id: 'task:year-100', type: 'task', task: 'year-100', amount: 60, at: '' },
+      { id: 'task:year-bad', type: 'task', task: 'year-100', amount: 30, at: '' },
+      { id: 'task:day-5', type: 'task', task: 'day-5', amount: 20, at: '' }
+    ]
+  });
+  assert.deepEqual(
+    clean.events.map((event) => event.id + ':' + event.amount),
+    ['task:weekday-all:20', 'task:year-100:60', 'task:day-5:20']
+  );
+});
+
 test('新任务的领取幂等与 task 事件清洗同样生效', () => {
   const noted = entries(10, { note: 'n' });
   const first = Core.claimTask(noted, CATEGORIES, [], 'note-10', '');
@@ -531,7 +785,7 @@ test('task 事件不改写账本，也不影响签到与皮肤语义', () => {
   assert.equal(Core.checkInStreak(claimed.events, '2026-12-08'), 0);
 });
 
-test('20 个任务的中英文案齐备，领取提示带奖励数字', () => {
+test('28 个任务的中英文案齐备，领取提示带奖励数字', () => {
   ['zh', 'en'].forEach((lang) => {
     Core.TASKS.forEach((task) => {
       assert.equal(typeof Core.MESSAGES[lang]['task.' + task.id + '.name'], 'string');
