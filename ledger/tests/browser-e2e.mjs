@@ -4080,13 +4080,13 @@ async function main() {
     const tasksView = await snapshot(cdp);
     const taskOf = (view, id) => view.tasks.find((task) => task.id === id);
     check(
-      '任务入口打开面板，固定展示 28 个任务',
+      '任务入口打开面板，固定展示 33 个任务',
       tasksView.tasksVisible &&
         tasksView.tasksButtonText === '任务' &&
         tasksView.tasksTitle === '任务' &&
-        tasksView.tasks.length === 28 &&
+        tasksView.tasks.length === 33 &&
         tasksView.tasks.map((task) => task.id).join(',') ===
-          'entry-10,entry-50,entry-100,mood-10,weather-10,place-10,checkin-7,category-all,bookkeeper-2,weekend,note-10,big-100,day-3,month-30,days-30,mood-all,weather-all,category-20,checkin-30,shop-1,checkin-100,place-kinds-10,streak-14,weekday-all,year-100,streak-entries-7,bookkeeper-3,day-5',
+          'entry-10,entry-50,entry-100,mood-10,weather-10,place-10,checkin-7,category-all,bookkeeper-2,weekend,note-10,big-100,day-3,month-30,days-30,mood-all,weather-all,category-20,checkin-30,shop-1,checkin-100,place-kinds-10,streak-14,weekday-all,year-100,streak-entries-7,bookkeeper-3,day-5,checkin-3,checkin-21,checkin-50,checkin-month-20,checkin-weekend',
       JSON.stringify({ visible: tasksView.tasksVisible, count: tasksView.tasks.length })
     );
     check(
@@ -4119,7 +4119,12 @@ async function main() {
         taskOf(tasksView, 'year-100').progress === '10/100' &&
         taskOf(tasksView, 'streak-entries-7').progress === '7/7' &&
         taskOf(tasksView, 'bookkeeper-3').progress === '2/3' &&
-        taskOf(tasksView, 'day-5').progress === '3/5',
+        taskOf(tasksView, 'day-5').progress === '3/5' &&
+        taskOf(tasksView, 'checkin-3').progress === '3/3' &&
+        taskOf(tasksView, 'checkin-21').progress === '7/21' &&
+        taskOf(tasksView, 'checkin-50').progress === '7/50' &&
+        taskOf(tasksView, 'checkin-month-20').progress === '7/20' &&
+        taskOf(tasksView, 'checkin-weekend').progress === '2/2',
       JSON.stringify(tasksView.tasks.map((task) => task.id + ':' + task.progress + ':' + task.status))
     );
     check(
@@ -4132,6 +4137,10 @@ async function main() {
         taskOf(tasksView, 'day-3').claimLabel === '领取 +10' &&
         taskOf(tasksView, 'weekday-all').claimable &&
         taskOf(tasksView, 'weekday-all').claimLabel === '领取 +20' &&
+        taskOf(tasksView, 'checkin-3').claimable &&
+        taskOf(tasksView, 'checkin-3').claimLabel === '领取 +10' &&
+        taskOf(tasksView, 'checkin-weekend').claimable &&
+        taskOf(tasksView, 'checkin-weekend').claimLabel === '领取 +15' &&
         !taskOf(tasksView, 'entry-50').claimable &&
         !taskOf(tasksView, 'big-100').claimable &&
         !taskOf(tasksView, 'streak-14').claimable &&
@@ -4216,6 +4225,25 @@ async function main() {
       JSON.stringify({ balance: weekdayClaimView.pointsBalance, event: weekdayClaimEvent })
     );
 
+    await cdp.evaluate(
+      "(() => { document.querySelector('#task-list .task-item[data-task-id=\"checkin-3\"] button[data-action=\"claim\"]').click(); return true; })()"
+    );
+    const checkinClaimView = await snapshot(cdp);
+    const checkinClaimEvents = JSON.parse(checkinClaimView.pointsStored).events;
+    const checkinClaimEvent = checkinClaimEvents[checkinClaimEvents.length - 1];
+    check(
+      '签到起步任务领取 +10 并写入 task 事件',
+      checkinClaimView.pointsBalance === '125' &&
+        checkinClaimView.toastVisible &&
+        checkinClaimView.toastText === '已领取「签到起步」+10 积分' &&
+        checkinClaimEvents.length === 11 &&
+        checkinClaimEvent.id === 'task:checkin-3' &&
+        checkinClaimEvent.type === 'task' &&
+        checkinClaimEvent.task === 'checkin-3' &&
+        checkinClaimEvent.amount === 10,
+      JSON.stringify({ balance: checkinClaimView.pointsBalance, event: checkinClaimEvent })
+    );
+
     const repeatClaim = await cdp.evaluate(`(() => {
       const Core = window.LedgerCore;
       const entries = JSON.parse(localStorage.getItem(Core.STORAGE_KEY)).entries;
@@ -4226,7 +4254,7 @@ async function main() {
     })()`);
     check(
       '重复领取无效：状态为已领取且事件数不变',
-      repeatClaim.status === 'claimed' && repeatClaim.count === 10,
+      repeatClaim.status === 'claimed' && repeatClaim.count === 11,
       JSON.stringify(repeatClaim)
     );
 
@@ -4235,7 +4263,7 @@ async function main() {
     const tasksReloaded = await snapshot(cdp);
     check(
       '刷新后领取结果与积分余额保留',
-      tasksReloaded.pointsBalance === '115' &&
+      tasksReloaded.pointsBalance === '125' &&
         taskOf(tasksReloaded, 'entry-10').claimed &&
         taskOf(tasksReloaded, 'entry-10').status === '已领取' &&
         !taskOf(tasksReloaded, 'entry-10').claimable &&
@@ -4244,7 +4272,10 @@ async function main() {
         !taskOf(tasksReloaded, 'note-10').claimable &&
         taskOf(tasksReloaded, 'weekday-all').claimed &&
         taskOf(tasksReloaded, 'weekday-all').status === '已领取' &&
-        !taskOf(tasksReloaded, 'weekday-all').claimable,
+        !taskOf(tasksReloaded, 'weekday-all').claimable &&
+        taskOf(tasksReloaded, 'checkin-3').claimed &&
+        taskOf(tasksReloaded, 'checkin-3').status === '已领取' &&
+        !taskOf(tasksReloaded, 'checkin-3').claimable,
       JSON.stringify({
         balance: tasksReloaded.pointsBalance,
         status: taskOf(tasksReloaded, 'entry-10').status
@@ -4283,6 +4314,14 @@ async function main() {
         taskOf(tasksEnglish, 'streak-entries-7').progress === '7/7' &&
         taskOf(tasksEnglish, 'streak-entries-7').status === 'Ready to claim' &&
         taskOf(tasksEnglish, 'bookkeeper-3').name === 'Three keepers' &&
+        taskOf(tasksEnglish, 'checkin-3').name === 'Check-in start' &&
+        taskOf(tasksEnglish, 'checkin-3').status === 'Claimed' &&
+        taskOf(tasksEnglish, 'checkin-21').name === 'Three-week habit' &&
+        taskOf(tasksEnglish, 'checkin-21').progress === '7/21' &&
+        taskOf(tasksEnglish, 'checkin-21').status === 'In progress' &&
+        taskOf(tasksEnglish, 'checkin-50').name === '50 check-in days' &&
+        taskOf(tasksEnglish, 'checkin-month-20').name === 'Monthly check-in' &&
+        taskOf(tasksEnglish, 'checkin-weekend').status === 'Ready to claim' &&
         taskOf(tasksEnglish, 'place-kinds-10').name === 'Ten places' &&
         taskOf(tasksEnglish, 'place-kinds-10').progress === '1/10' &&
         taskOf(tasksEnglish, 'place-kinds-10').status === 'In progress' &&
