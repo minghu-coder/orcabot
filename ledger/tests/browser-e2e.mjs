@@ -256,7 +256,24 @@ const SNAPSHOT_EXPRESSION = `(() => {
       ready: plot.classList.contains('is-ready'),
       status: plot.querySelector('.plot-status') ? plot.querySelector('.plot-status').textContent : '',
       harvestable: !!plot.querySelector('button[data-action="harvest"]')
-    }))
+    })),
+    dungeonButtonText: document.getElementById('dungeon-open').textContent,
+    dungeonVisible: !document.getElementById('dungeon-backdrop').hidden,
+    dungeonTitle: document.getElementById('dungeon-title').textContent,
+    dungeonHint: document.getElementById('dungeon-hint').textContent,
+    dungeonCoins: document.getElementById('dungeon-coins').textContent,
+    dungeonSegments: Array.from(document.querySelectorAll('#dungeon-wheel .wheel-segment')).map((seg) => ({
+      id: seg.dataset.segment,
+      points: Number(seg.dataset.points),
+      coins: Number(seg.dataset.coins),
+      winning: seg.dataset.winning === 'true',
+      label: seg.querySelector('.wheel-segment-label').textContent
+    })),
+    dungeonSpin: {
+      disabled: document.getElementById('dungeon-spin').disabled,
+      label: document.getElementById('dungeon-spin').textContent
+    },
+    dungeonResult: document.getElementById('dungeon-result').textContent
   };
 })()`;
 
@@ -4570,6 +4587,203 @@ async function main() {
         gardenMobile.plotWidth > 0 &&
         gardenMobile.scrollWidth <= 421,
       JSON.stringify(gardenMobile)
+    );
+    await cdp.send('Emulation.clearDeviceMetricsOverride');
+
+    await cdp.evaluate('localStorage.clear()');
+    await reloadPage(cdp);
+
+    await cdp.evaluate("(() => { document.getElementById('dungeon-open').click(); return true; })()");
+    const dungeonInitial = await snapshot(cdp);
+    check(
+      '副本入口打开面板：6 个扇区、金币 0、按钮可用',
+      dungeonInitial.dungeonVisible &&
+        dungeonInitial.dungeonButtonText === '副本' &&
+        dungeonInitial.dungeonTitle === '副本轮盘' &&
+        dungeonInitial.dungeonSegments.length === 6 &&
+        dungeonInitial.dungeonSegments.map((seg) => seg.id).join(',') ===
+          'points-5,coins-1,points-10,coins-2,points-20,coins-5' &&
+        dungeonInitial.dungeonSegments.every((seg) => seg.winning === false) &&
+        dungeonInitial.dungeonSegments[0].label === '积分 +5' &&
+        dungeonInitial.dungeonCoins === '0' &&
+        dungeonInitial.dungeonSpin.disabled === false &&
+        dungeonInitial.dungeonSpin.label === '摇奖' &&
+        dungeonInitial.dungeonResult === '',
+      JSON.stringify({
+        segments: dungeonInitial.dungeonSegments.map((seg) => seg.id),
+        coins: dungeonInitial.dungeonCoins,
+        spin: dungeonInitial.dungeonSpin
+      })
+    );
+
+    await cdp.evaluate(`(() => {
+      window.__dungeonOriginalRandom = Math.random;
+      Math.random = () => 0.01;
+      document.getElementById('dungeon-spin').click();
+      Math.random = window.__dungeonOriginalRandom;
+      return true;
+    })()`);
+    const dungeonPoints = await snapshot(cdp);
+    const dungeonPointEvents = JSON.parse(dungeonPoints.pointsStored).events;
+    const dungeonPointEvent = dungeonPointEvents[0];
+    check(
+      '摇中积分扇区：+5 积分、事件形状正确、按钮禁用并高亮 points-5',
+      dungeonPoints.pointsBalance === '5' &&
+        dungeonPoints.dungeonCoins === '0' &&
+        dungeonPoints.toastVisible &&
+        dungeonPoints.toastText === '获得 积分 +5' &&
+        dungeonPoints.dungeonSpin.disabled &&
+        dungeonPoints.dungeonSpin.label === '今天已经摇过了' &&
+        dungeonPoints.dungeonResult === '今日掉落：积分 +5' &&
+        dungeonPoints.dungeonSegments.filter((seg) => seg.winning).length === 1 &&
+        dungeonPoints.dungeonSegments.find((seg) => seg.winning).id === 'points-5' &&
+        dungeonPointEvents.length === 1 &&
+        dungeonPointEvent.id === 'dungeon:' + dungeonPoints.dateValue &&
+        dungeonPointEvent.type === 'dungeon' &&
+        dungeonPointEvent.segment === 'points-5' &&
+        dungeonPointEvent.amount === 5 &&
+        dungeonPointEvent.coins === 0 &&
+        typeof dungeonPointEvent.at === 'string' &&
+        dungeonPointEvent.at.length > 0,
+      JSON.stringify({ balance: dungeonPoints.pointsBalance, event: dungeonPointEvent })
+    );
+
+    await reloadPage(cdp);
+    await cdp.evaluate("(() => { document.getElementById('dungeon-open').click(); return true; })()");
+    const dungeonPointReloaded = await snapshot(cdp);
+    check(
+      '刷新后保留已摇状态、当天结果与中奖高亮',
+      dungeonPointReloaded.pointsBalance === '5' &&
+        dungeonPointReloaded.dungeonCoins === '0' &&
+        dungeonPointReloaded.dungeonSpin.disabled &&
+        dungeonPointReloaded.dungeonSpin.label === '今天已经摇过了' &&
+        dungeonPointReloaded.dungeonResult === '今日掉落：积分 +5' &&
+        dungeonPointReloaded.dungeonSegments.filter((seg) => seg.winning).length === 1 &&
+        dungeonPointReloaded.dungeonSegments.find((seg) => seg.winning).id === 'points-5' &&
+        JSON.parse(dungeonPointReloaded.pointsStored).events.length === 1,
+      JSON.stringify({
+        balance: dungeonPointReloaded.pointsBalance,
+        winning: dungeonPointReloaded.dungeonSegments.filter((seg) => seg.winning)
+      })
+    );
+
+    await cdp.evaluate(`(() => {
+      const button = document.getElementById('dungeon-spin');
+      button.disabled = false;
+      button.click();
+      return true;
+    })()`);
+    const dungeonRepeat = await snapshot(cdp);
+    check(
+      '同日重复触发不追加事件，提示今天已经摇过',
+      JSON.parse(dungeonRepeat.pointsStored).events.length === 1 &&
+        dungeonRepeat.pointsBalance === '5' &&
+        dungeonRepeat.dungeonSpin.disabled &&
+        dungeonRepeat.toastVisible &&
+        dungeonRepeat.toastText === '今天已经摇过了，明天再来吧',
+      JSON.stringify({ events: JSON.parse(dungeonRepeat.pointsStored).events.length, toast: dungeonRepeat.toastText })
+    );
+
+    await cdp.evaluate('localStorage.clear()');
+    await reloadPage(cdp);
+    await cdp.evaluate("(() => { document.getElementById('dungeon-open').click(); return true; })()");
+    const dungeonCoinsFresh = await snapshot(cdp);
+    await cdp.evaluate(`(() => {
+      window.__dungeonOriginalRandom = Math.random;
+      Math.random = () => 0.6;
+      document.getElementById('dungeon-spin').click();
+      Math.random = window.__dungeonOriginalRandom;
+      return true;
+    })()`);
+    const dungeonCoinsView = await snapshot(cdp);
+    const dungeonCoinEvents = JSON.parse(dungeonCoinsView.pointsStored).events;
+    const dungeonCoinEvent = dungeonCoinEvents[0];
+    check(
+      '摇中金币扇区：+2 金币、积分不变、事件形状正确',
+      dungeonCoinsFresh.dungeonCoins === '0' &&
+        dungeonCoinsFresh.dungeonSpin.disabled === false &&
+        dungeonCoinsView.pointsBalance === '0' &&
+        dungeonCoinsView.dungeonCoins === '2' &&
+        dungeonCoinsView.toastVisible &&
+        dungeonCoinsView.toastText === '获得 金币 +2' &&
+        dungeonCoinsView.dungeonSpin.disabled &&
+        dungeonCoinsView.dungeonSpin.label === '今天已经摇过了' &&
+        dungeonCoinsView.dungeonResult === '今日掉落：金币 +2' &&
+        dungeonCoinsView.dungeonSegments.filter((seg) => seg.winning).length === 1 &&
+        dungeonCoinsView.dungeonSegments.find((seg) => seg.winning).id === 'coins-2' &&
+        dungeonCoinEvents.length === 1 &&
+        dungeonCoinEvent.id === 'dungeon:' + dungeonCoinsView.dateValue &&
+        dungeonCoinEvent.type === 'dungeon' &&
+        dungeonCoinEvent.segment === 'coins-2' &&
+        dungeonCoinEvent.amount === 0 &&
+        dungeonCoinEvent.coins === 2,
+      JSON.stringify({ balance: dungeonCoinsView.pointsBalance, coins: dungeonCoinsView.dungeonCoins, event: dungeonCoinEvent })
+    );
+
+    await reloadPage(cdp);
+    await cdp.evaluate("(() => { document.getElementById('dungeon-open').click(); return true; })()");
+    const dungeonCoinsReloaded = await snapshot(cdp);
+    check(
+      '刷新后金币余额与金币掉落保留',
+      dungeonCoinsReloaded.pointsBalance === '0' &&
+        dungeonCoinsReloaded.dungeonCoins === '2' &&
+        dungeonCoinsReloaded.dungeonSegments.find((seg) => seg.winning).id === 'coins-2' &&
+        JSON.parse(dungeonCoinsReloaded.pointsStored).events.length === 1,
+      JSON.stringify({ points: dungeonCoinsReloaded.pointsBalance, coins: dungeonCoinsReloaded.dungeonCoins })
+    );
+
+    await cdp.evaluate(`(() => {
+      localStorage.setItem(window.LedgerCore.LANG_STORAGE_KEY, JSON.stringify({ version: 1, lang: 'en' }));
+      return true;
+    })()`);
+    await reloadPage(cdp);
+    const dungeonEnglishClosed = await snapshot(cdp);
+    await cdp.evaluate("(() => { document.getElementById('dungeon-open').click(); return true; })()");
+    const dungeonEnglish = await snapshot(cdp);
+    check(
+      '英文界面副本文案同步翻译',
+      dungeonEnglishClosed.dungeonButtonText === 'Dungeon' &&
+        dungeonEnglish.dungeonTitle === 'Dungeon wheel' &&
+        dungeonEnglish.dungeonHint === 'Spin the wheel once a day for a random points or coin drop.' &&
+        dungeonEnglish.dungeonSegments[3].label === '2 coins' &&
+        dungeonEnglish.dungeonSpin.label === 'Already spun today' &&
+        dungeonEnglish.dungeonResult === "Today's drop: 2 coins",
+      JSON.stringify({
+        button: dungeonEnglishClosed.dungeonButtonText,
+        title: dungeonEnglish.dungeonTitle,
+        spin: dungeonEnglish.dungeonSpin.label,
+        result: dungeonEnglish.dungeonResult
+      })
+    );
+
+    await cdp.send('Emulation.setDeviceMetricsOverride', {
+      width: 420,
+      height: 900,
+      deviceScaleFactor: 1,
+      mobile: true
+    });
+    const dungeonMobile = await cdp.evaluate(`(() => {
+      const segment = document.querySelector('#dungeon-wheel .wheel-segment');
+      const wheel = document.getElementById('dungeon-wheel');
+      const dialog = document.getElementById('dungeon-dialog');
+      return {
+        visible: !document.getElementById('dungeon-backdrop').hidden,
+        viewport: window.innerWidth,
+        scrollWidth: document.documentElement.scrollWidth,
+        wheelWidth: Math.round(wheel.getBoundingClientRect().width),
+        segmentWidth: segment ? Math.round(segment.getBoundingClientRect().width) : 0,
+        dialogWidth: Math.round(dialog.getBoundingClientRect().width)
+      };
+    })()`);
+    check(
+      '#dungeon 420px 移动端可用且无横向溢出',
+      dungeonMobile.visible &&
+        dungeonMobile.viewport <= 420 &&
+        dungeonMobile.wheelWidth > 0 &&
+        dungeonMobile.segmentWidth > 0 &&
+        dungeonMobile.dialogWidth <= dungeonMobile.viewport &&
+        dungeonMobile.scrollWidth <= 421,
+      JSON.stringify(dungeonMobile)
     );
     await cdp.send('Emulation.clearDeviceMetricsOverride');
 

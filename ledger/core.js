@@ -1680,6 +1680,20 @@
       'garden.timeSeconds': '{seconds} 秒',
       'garden.price': '{price} 积分',
       'garden.reward': '收获 +{points}',
+      'dungeon.open': '副本',
+      'dungeon.title': '副本轮盘',
+      'dungeon.hint': '每天可以摇一次轮盘，随机掉落积分或金币。',
+      'dungeon.close': '关闭副本轮盘',
+      'dungeon.wheelLabel': '轮盘扇区',
+      'dungeon.spin': '摇奖',
+      'dungeon.spun': '今天已经摇过了',
+      'dungeon.done': '今天已经摇过了，明天再来吧',
+      'dungeon.result': '今日掉落：{prize}',
+      'dungeon.coins': '金币',
+      'dungeon.won': '获得 {prize}',
+      'segment.points': '积分 +{points}',
+      'segment.coins': '金币 +{coins}',
+      'segment.coin': '金币 +{coins}',
       'seed.grass.name': '小草',
       'seed.wildflower.name': '野花',
       'seed.sunflower.name': '向日葵',
@@ -1966,6 +1980,20 @@
       'garden.timeSeconds': '{seconds}s',
       'garden.price': '{price} points',
       'garden.reward': 'Harvest +{points}',
+      'dungeon.open': 'Dungeon',
+      'dungeon.title': 'Dungeon wheel',
+      'dungeon.hint': 'Spin the wheel once a day for a random points or coin drop.',
+      'dungeon.close': 'Close dungeon wheel',
+      'dungeon.wheelLabel': 'Wheel sectors',
+      'dungeon.spin': 'Spin',
+      'dungeon.spun': 'Already spun today',
+      'dungeon.done': 'Already spun today; come back tomorrow',
+      'dungeon.result': "Today's drop: {prize}",
+      'dungeon.coins': 'Coins',
+      'dungeon.won': 'Won {prize}',
+      'segment.points': '{points} points',
+      'segment.coins': '{coins} coins',
+      'segment.coin': '{coins} coin',
       'seed.grass.name': 'Grass',
       'seed.wildflower.name': 'Wildflower',
       'seed.sunflower.name': 'Sunflower',
@@ -2575,6 +2603,20 @@
       }
       return { id: id, type: 'harvest', seed: grown.id, plot: raw.plot, amount: grown.reward, at: at };
     }
+    if (raw.type === 'dungeon') {
+      var segment = dungeonSegment(raw.segment);
+      if (!segment || raw.amount !== segment.points || raw.coins !== segment.coins) {
+        return null;
+      }
+      return {
+        id: id,
+        type: 'dungeon',
+        segment: segment.id,
+        amount: segment.points,
+        coins: segment.coins,
+        at: at
+      };
+    }
     return null;
   }
 
@@ -2931,6 +2973,104 @@
       at: new Date(nowMs).toISOString()
     };
     return { status: 'ok', events: list.concat([event]), event: event };
+  }
+
+  // 副本轮盘：6 个等概率扇区，顺序即从顶部顺时针。每个扇区只掉一种货币，
+  // 另一种恒为 0；事件里 amount / coins 都写整数，清洗时按注册表精确核对。
+  var DUNGEON_WHEEL = Object.freeze([
+    Object.freeze({ id: 'points-5', points: 5, coins: 0 }),
+    Object.freeze({ id: 'coins-1', points: 0, coins: 1 }),
+    Object.freeze({ id: 'points-10', points: 10, coins: 0 }),
+    Object.freeze({ id: 'coins-2', points: 0, coins: 2 }),
+    Object.freeze({ id: 'points-20', points: 20, coins: 0 }),
+    Object.freeze({ id: 'coins-5', points: 0, coins: 5 })
+  ]);
+
+  function dungeonSegment(id) {
+    if (typeof id !== 'string' || id === '') {
+      return null;
+    }
+    for (var i = 0; i < DUNGEON_WHEEL.length; i++) {
+      if (DUNGEON_WHEEL[i].id === id) {
+        return DUNGEON_WHEEL[i];
+      }
+    }
+    return null;
+  }
+
+  function dungeonEventId(date) {
+    return 'dungeon:' + date;
+  }
+
+  function dungeonEventFor(events, today) {
+    if (!isValidDateString(today) || !Array.isArray(events)) {
+      return null;
+    }
+    var id = dungeonEventId(today);
+    for (var i = 0; i < events.length; i++) {
+      var event = events[i];
+      if (event && event.type === 'dungeon' && event.id === id) {
+        return event;
+      }
+    }
+    return null;
+  }
+
+  /**
+   * 摇副本轮盘：同一本地日期只记一次，事件 id 固定为 dungeon:<日期>。
+   * random 可注入用于测试；非函数回退 Math.random，非有限返回值按 0 处理，任何取值都不抛错。
+   * @param {Array} events
+   * @param {string} today YYYY-MM-DD（本地日期）
+   * @param {string} [at]
+   * @param {Function} [random]
+   * @returns {{status: 'ok'|'done'|'invalid', events: Array, event?: Object}}
+   */
+  function spinDungeonWheel(events, today, at, random) {
+    var list = Array.isArray(events) ? events : [];
+    if (!isValidDateString(today)) {
+      return { status: 'invalid', events: list };
+    }
+    if (dungeonEventFor(list, today)) {
+      return { status: 'done', events: list };
+    }
+    var draw = typeof random === 'function' ? random : Math.random;
+    var value;
+    try {
+      value = draw();
+    } catch (error) {
+      value = 0;
+    }
+    var roll = Number.isFinite(value) ? value : 0;
+    var index = Math.floor(roll * DUNGEON_WHEEL.length);
+    if (index < 0) {
+      index = 0;
+    } else if (index >= DUNGEON_WHEEL.length) {
+      index = DUNGEON_WHEEL.length - 1;
+    }
+    var segment = DUNGEON_WHEEL[index];
+    var event = {
+      id: dungeonEventId(today),
+      type: 'dungeon',
+      segment: segment.id,
+      amount: segment.points,
+      coins: segment.coins,
+      at: typeof at === 'string' ? at : ''
+    };
+    return { status: 'ok', events: list.concat([event]), event: event };
+  }
+
+  function coinBalance(events) {
+    var total = 0;
+    if (!Array.isArray(events)) {
+      return 0;
+    }
+    for (var i = 0; i < events.length; i++) {
+      var event = events[i];
+      if (event && event.type === 'dungeon' && Number.isInteger(event.coins)) {
+        total += event.coins;
+      }
+    }
+    return total;
   }
 
   var TASKS = Object.freeze([
@@ -3974,6 +4114,12 @@
     gardenState: gardenState,
     plantSeed: plantSeed,
     harvestSeed: harvestSeed,
+    DUNGEON_WHEEL: DUNGEON_WHEEL,
+    dungeonSegment: dungeonSegment,
+    dungeonEventId: dungeonEventId,
+    dungeonEventFor: dungeonEventFor,
+    spinDungeonWheel: spinDungeonWheel,
+    coinBalance: coinBalance,
     TASKS: TASKS,
     TASK_VALUES: TASK_VALUES,
     taskInfo: taskInfo,

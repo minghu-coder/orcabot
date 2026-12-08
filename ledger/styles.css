@@ -1154,6 +1154,138 @@ select[aria-invalid="true"]:focus {
   border-radius: inherit;
 }
 
+.btn-dungeon {
+  border-color: var(--border-strong);
+}
+
+.dungeon-modal {
+  width: min(100%, 440px);
+}
+
+.dungeon-coins-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 8px;
+  margin-bottom: 10px;
+  color: var(--muted);
+  font-size: 0.76rem;
+  letter-spacing: 0.08em;
+}
+
+.dungeon-coins-value {
+  color: var(--accent);
+  font-size: 1.02rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.dungeon-wheel-wrap {
+  position: relative;
+  width: min(260px, 68vw);
+  margin: 0 auto 14px;
+  aspect-ratio: 1;
+}
+
+.dungeon-wheel {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border: 3px solid var(--border-strong);
+  border-radius: 50%;
+  background: conic-gradient(
+    from 0deg,
+    var(--accent-bg-hover) 0deg 60deg,
+    var(--surface-strong) 60deg 120deg,
+    var(--accent-bg-hover) 120deg 180deg,
+    var(--surface-strong) 180deg 240deg,
+    var(--accent-bg-hover) 240deg 300deg,
+    var(--surface-strong) 300deg 360deg
+  );
+  box-shadow: var(--inset-highlight), var(--shadow-card);
+  transition: transform 1.1s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.dungeon-pointer {
+  position: absolute;
+  top: -7px;
+  left: 50%;
+  z-index: 2;
+  width: 0;
+  height: 0;
+  border-right: 9px solid transparent;
+  border-left: 9px solid transparent;
+  border-top: 16px solid var(--accent);
+  transform: translateX(-50%);
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.4));
+}
+
+.wheel-segment {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+.wheel-segment-label {
+  display: inline-block;
+  padding: 3px 8px;
+  background: var(--panel-top);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--text);
+  font-size: 0.62rem;
+  font-weight: 600;
+  white-space: nowrap;
+  box-shadow: var(--inset-highlight);
+  transition: background 0.2s ease, border-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.wheel-segment[data-winning="true"] .wheel-segment-label {
+  background: var(--accent);
+  border-color: var(--accent-strong);
+  color: #fff;
+  box-shadow: var(--shadow-accent);
+}
+
+.dungeon-result {
+  min-height: 1.4em;
+  margin: 0 0 12px;
+  color: var(--accent-text);
+  font-size: 0.8rem;
+  text-align: center;
+}
+
+.btn-spin {
+  width: 100%;
+  padding: 10px 14px;
+  background: var(--accent-bg-soft);
+  border: 1px solid var(--accent-border-strong);
+  border-radius: 12px;
+  color: var(--accent-text);
+  font: inherit;
+  font-size: 0.84rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.btn-spin:hover:not(:disabled) {
+  background: var(--accent-bg-hover);
+}
+
+.btn-spin:disabled {
+  background: var(--surface);
+  border-color: var(--border);
+  color: var(--muted);
+  cursor: default;
+}
+
+.btn-spin:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 .modal-backdrop {
   position: fixed;
   inset: 0;

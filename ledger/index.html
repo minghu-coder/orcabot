@@ -79,6 +79,13 @@
           aria-haspopup="dialog"
           aria-controls="garden-dialog"
           data-i18n="garden.open">家园</button>
+        <button
+          class="btn-checkin btn-dungeon"
+          id="dungeon-open"
+          type="button"
+          aria-haspopup="dialog"
+          aria-controls="dungeon-dialog"
+          data-i18n="dungeon.open">副本</button>
       </div>
       <div class="total-card" aria-live="polite">
         <span class="total-label" data-i18n="total.label">合计支出</span>
@@ -377,6 +384,39 @@
     <div class="seed-grid" id="garden-seeds"></div>
     <h3 class="garden-subtitle" data-i18n="garden.plotsTitle">我的花园</h3>
     <div class="garden-grid" id="garden-plots"></div>
+  </section>
+</div>
+
+<div class="modal-backdrop" id="dungeon-backdrop" hidden>
+  <section
+    class="modal dungeon-modal"
+    id="dungeon-dialog"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="dungeon-title"
+    aria-describedby="dungeon-hint"
+    tabindex="-1">
+    <div class="modal-header">
+      <div>
+        <h2 id="dungeon-title" data-i18n="dungeon.title">副本轮盘</h2>
+        <p class="modal-hint" id="dungeon-hint" data-i18n="dungeon.hint">每天可以摇一次轮盘，随机掉落积分或金币。</p>
+      </div>
+      <button class="modal-close" id="dungeon-close" type="button" data-i18n-aria-label="dungeon.close">×</button>
+    </div>
+    <div class="dungeon-coins-row">
+      <span class="dungeon-coins-label" data-i18n="dungeon.coins">金币</span>
+      <span class="dungeon-coins-value" id="dungeon-coins">0</span>
+    </div>
+    <div class="dungeon-wheel-wrap">
+      <div class="dungeon-pointer" aria-hidden="true"></div>
+      <div
+        class="dungeon-wheel"
+        id="dungeon-wheel"
+        role="group"
+        data-i18n-aria-label="dungeon.wheelLabel"></div>
+    </div>
+    <p class="dungeon-result" id="dungeon-result"></p>
+    <button class="btn-spin" id="dungeon-spin" type="button" data-i18n="dungeon.spin">摇奖</button>
   </section>
 </div>
 

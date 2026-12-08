@@ -107,6 +107,14 @@
     gardenClose: document.getElementById('garden-close'),
     gardenSeeds: document.getElementById('garden-seeds'),
     gardenPlots: document.getElementById('garden-plots'),
+    dungeonOpen: document.getElementById('dungeon-open'),
+    dungeonBackdrop: document.getElementById('dungeon-backdrop'),
+    dungeonDialog: document.getElementById('dungeon-dialog'),
+    dungeonClose: document.getElementById('dungeon-close'),
+    dungeonWheel: document.getElementById('dungeon-wheel'),
+    dungeonSpin: document.getElementById('dungeon-spin'),
+    dungeonResult: document.getElementById('dungeon-result'),
+    dungeonCoins: document.getElementById('dungeon-coins'),
     settingsBackdrop: document.getElementById('settings-backdrop'),
     settingsClose: document.getElementById('settings-close'),
     settingsTitle: document.getElementById('settings-title'),
@@ -152,7 +160,8 @@
     settingsTab: 'categories',
     pendingUndo: null,
     toastTimer: null,
-    gardenTimer: null
+    gardenTimer: null,
+    dungeonSpinning: false
   };
 
   function el(tag, className, text) {
@@ -404,6 +413,9 @@
     renderTaskList();
     if (!elements.gardenBackdrop.hidden) {
       renderGarden();
+    }
+    if (!elements.dungeonBackdrop.hidden) {
+      renderDungeon();
     }
   }
 
@@ -684,6 +696,104 @@
       state.gardenTimer = null;
     }
     elements.gardenOpen.focus();
+  }
+
+  function dungeonPrizeText(segment) {
+    if (segment.points > 0) {
+      return msg('segment.points', { points: segment.points });
+    }
+    return msg(segment.coins === 1 ? 'segment.coin' : 'segment.coins', { coins: segment.coins });
+  }
+
+  /**
+   * 轮盘扇区只建一次；标签文字与中奖标记由 renderDungeon 按当前语言与当天结果更新。
+   * 扇区从顶部起顺时针排列，第 i 个扇区中点角度为 i * 60 + 30 度。
+   */
+  function buildDungeonWheel() {
+    elements.dungeonWheel.textContent = '';
+    Core.DUNGEON_WHEEL.forEach(function (segment, index) {
+      var angle = ((index * 60 + 30) * Math.PI) / 180;
+      var node = el('div', 'wheel-segment');
+      node.dataset.segment = segment.id;
+      node.dataset.points = String(segment.points);
+      node.dataset.coins = String(segment.coins);
+      node.dataset.winning = 'false';
+      node.style.left = (50 + Math.sin(angle) * 33).toFixed(2) + '%';
+      node.style.top = (50 - Math.cos(angle) * 33).toFixed(2) + '%';
+      node.appendChild(el('span', 'wheel-segment-label', dungeonPrizeText(segment)));
+      elements.dungeonWheel.appendChild(node);
+    });
+  }
+
+  function renderDungeon() {
+    var event = Core.dungeonEventFor(state.pointsEvents, Core.todayString());
+    var segment = event ? Core.dungeonSegment(event.segment) : null;
+    var segmentIndex = segment ? Core.DUNGEON_WHEEL.indexOf(segment) : -1;
+
+    elements.dungeonCoins.textContent = String(Core.coinBalance(state.pointsEvents));
+
+    var nodes = elements.dungeonWheel.querySelectorAll('.wheel-segment');
+    for (var i = 0; i < nodes.length; i++) {
+      var nodeSegment = Core.dungeonSegment(nodes[i].dataset.segment);
+      var label = nodes[i].querySelector('.wheel-segment-label');
+      if (nodeSegment && label) {
+        label.textContent = dungeonPrizeText(nodeSegment);
+      }
+      nodes[i].dataset.winning =
+        nodeSegment && segment && nodeSegment.id === segment.id ? 'true' : 'false';
+    }
+
+    elements.dungeonSpin.disabled = !!segment;
+    elements.dungeonSpin.textContent = segment ? msg('dungeon.spun') : msg('dungeon.spin');
+    elements.dungeonResult.textContent = segment
+      ? msg('dungeon.result', { prize: dungeonPrizeText(segment) })
+      : '';
+
+    var rotation = segmentIndex >= 0 ? 360 * 5 - (segmentIndex * 60 + 30) : 0;
+    if (state.dungeonSpinning) {
+      elements.dungeonWheel.style.transition = '';
+      elements.dungeonWheel.style.transform = 'rotate(' + rotation + 'deg)';
+    } else {
+      elements.dungeonWheel.style.transition = 'none';
+      elements.dungeonWheel.style.transform = 'rotate(' + rotation + 'deg)';
+      void elements.dungeonWheel.offsetWidth;
+      elements.dungeonWheel.style.transition = '';
+    }
+    state.dungeonSpinning = false;
+  }
+
+  function handleDungeonSpin() {
+    var result = Core.spinDungeonWheel(
+      state.pointsEvents,
+      Core.todayString(),
+      new Date().toISOString()
+    );
+    if (result.status === 'done') {
+      renderPoints();
+      showToast(msg('dungeon.done'), null);
+      return;
+    }
+    if (result.status !== 'ok' || !persistPoints(result.events)) {
+      return;
+    }
+    state.dungeonSpinning = true;
+    state.pointsEvents = result.events;
+    renderPoints();
+    showToast(msg('dungeon.won', { prize: dungeonPrizeText(Core.dungeonSegment(result.event.segment)) }), null);
+  }
+
+  function openDungeon() {
+    renderDungeon();
+    elements.dungeonBackdrop.hidden = false;
+    elements.dungeonDialog.focus();
+  }
+
+  function closeDungeon() {
+    if (elements.dungeonBackdrop.hidden) {
+      return;
+    }
+    elements.dungeonBackdrop.hidden = true;
+    elements.dungeonOpen.focus();
   }
 
   function renderLangList() {
@@ -2056,6 +2166,7 @@
     var loadedPoints = Core.loadPoints(state.storage);
     state.pointsEvents = loadedPoints.events;
 
+    buildDungeonWheel();
     renderAll();
     refreshStorageWarning(loaded, loadedCategories, loadedBookkeepers, loadedSkin, loadedLang, loadedPoints);
 
@@ -2075,6 +2186,14 @@
     elements.gardenBackdrop.addEventListener('click', function (event) {
       if (event.target === elements.gardenBackdrop) {
         closeGarden();
+      }
+    });
+    elements.dungeonOpen.addEventListener('click', openDungeon);
+    elements.dungeonClose.addEventListener('click', closeDungeon);
+    elements.dungeonSpin.addEventListener('click', handleDungeonSpin);
+    elements.dungeonBackdrop.addEventListener('click', function (event) {
+      if (event.target === elements.dungeonBackdrop) {
+        closeDungeon();
       }
     });
 
@@ -2134,7 +2253,9 @@
       if (event.key !== 'Escape') {
         return;
       }
-      if (!elements.gardenBackdrop.hidden) {
+      if (!elements.dungeonBackdrop.hidden) {
+        closeDungeon();
+      } else if (!elements.gardenBackdrop.hidden) {
         closeGarden();
       } else if (!elements.tasksBackdrop.hidden) {
         closeTasks();
