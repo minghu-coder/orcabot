@@ -56,8 +56,8 @@ function checkinEvent(date) {
   return { id: 'checkin:' + date, type: 'checkin', amount: 10, at: '' };
 }
 
-test('任务注册表固定 28 项，既有 23 项顺序与奖励不变', () => {
-  assert.equal(Core.TASKS.length, 28);
+test('任务注册表固定 33 项，既有 28 项顺序与奖励不变', () => {
+  assert.equal(Core.TASKS.length, 33);
   assert.deepEqual(Core.TASK_VALUES, [
     'entry-10',
     'entry-50',
@@ -86,7 +86,12 @@ test('任务注册表固定 28 项，既有 23 项顺序与奖励不变', () => 
     'year-100',
     'streak-entries-7',
     'bookkeeper-3',
-    'day-5'
+    'day-5',
+    'checkin-3',
+    'checkin-21',
+    'checkin-50',
+    'checkin-month-20',
+    'checkin-weekend'
   ]);
   const rewards = {};
   Core.TASKS.forEach((task) => {
@@ -120,7 +125,12 @@ test('任务注册表固定 28 项，既有 23 项顺序与奖励不变', () => 
     'year-100': 60,
     'streak-entries-7': 30,
     'bookkeeper-3': 20,
-    'day-5': 20
+    'day-5': 20,
+    'checkin-3': 10,
+    'checkin-21': 80,
+    'checkin-50': 40,
+    'checkin-month-20': 30,
+    'checkin-weekend': 15
   });
   assert.equal(Core.taskInfo('entry-10').id, 'entry-10');
   assert.equal(Core.taskInfo('missing'), null);
@@ -664,6 +674,102 @@ test('单日五笔：同一天 4 笔不完成、5 笔完成，跨天不合并', 
   assert.equal(status.complete, false);
 });
 
+test('签到起步：连续 2 天不完成、3 天完成', () => {
+  const two = ['2026-12-01', '2026-12-02'].map(checkinEvent);
+  let status = statusOf(Core.taskStatus([], CATEGORIES, two), 'checkin-3');
+  assert.equal(status.current, 2);
+  assert.equal(status.complete, false);
+
+  const three = two.concat([checkinEvent('2026-12-03')]);
+  status = statusOf(Core.taskStatus([], CATEGORIES, three), 'checkin-3');
+  assert.equal(status.current, 3);
+  assert.equal(status.complete, true);
+});
+
+test('三周坚持：连续 20 天不完成、21 天完成', () => {
+  const start = Date.UTC(2026, 0, 1) / 86400000;
+  const dateAt = (index) => new Date((start + index) * 86400000).toISOString().slice(0, 10);
+
+  const twenty = [];
+  for (let i = 0; i < 20; i += 1) {
+    twenty.push(checkinEvent(dateAt(i)));
+  }
+  let status = statusOf(Core.taskStatus([], CATEGORIES, twenty), 'checkin-21');
+  assert.equal(status.current, 20);
+  assert.equal(status.complete, false);
+
+  const twentyOne = twenty.concat([checkinEvent(dateAt(20))]);
+  status = statusOf(Core.taskStatus([], CATEGORIES, twentyOne), 'checkin-21');
+  assert.equal(status.current, 21);
+  assert.equal(status.complete, true);
+});
+
+test('累计签到 50 天：49 个不同日期不完成、50 个完成，不要求连续', () => {
+  const start = Date.UTC(2026, 0, 1) / 86400000;
+  const dateAt = (index) => new Date((start + index * 2) * 86400000).toISOString().slice(0, 10);
+
+  const fortyNine = [];
+  for (let i = 0; i < 49; i += 1) {
+    fortyNine.push(checkinEvent(dateAt(i)));
+  }
+  fortyNine.push(checkinEvent(dateAt(0)));
+  let status = statusOf(Core.taskStatus([], CATEGORIES, fortyNine), 'checkin-50');
+  assert.equal(status.current, 49);
+  assert.equal(status.complete, false);
+
+  const fifty = [];
+  for (let i = 0; i < 50; i += 1) {
+    fifty.push(checkinEvent(dateAt(i)));
+  }
+  status = statusOf(Core.taskStatus([], CATEGORIES, fifty), 'checkin-50');
+  assert.equal(status.current, 50);
+  assert.equal(Core.longestCheckInStreak(fifty), 1);
+  assert.equal(status.complete, true);
+});
+
+test('月度全勤：同月 19 天不完成、20 天完成，跨月不合并', () => {
+  const nineteen = [];
+  for (let day = 1; day <= 19; day += 1) {
+    nineteen.push(checkinEvent('2026-01-' + String(day).padStart(2, '0')));
+  }
+  let status = statusOf(Core.taskStatus([], CATEGORIES, nineteen), 'checkin-month-20');
+  assert.equal(status.current, 19);
+  assert.equal(status.complete, false);
+
+  const twenty = nineteen.concat([checkinEvent('2026-01-20')]);
+  status = statusOf(Core.taskStatus([], CATEGORIES, twenty), 'checkin-month-20');
+  assert.equal(status.current, 20);
+  assert.equal(status.complete, true);
+
+  const split = [];
+  for (let day = 1; day <= 10; day += 1) {
+    split.push(checkinEvent('2026-01-' + String(day).padStart(2, '0')));
+    split.push(checkinEvent('2026-02-' + String(day).padStart(2, '0')));
+  }
+  status = statusOf(Core.taskStatus([], CATEGORIES, split), 'checkin-month-20');
+  assert.equal(status.current, 10);
+  assert.equal(status.complete, false);
+});
+
+test('周末签到：只签到周六不完成，周六与周日都签到完成', () => {
+  let status = statusOf(
+    Core.taskStatus([], CATEGORIES, [checkinEvent('2026-12-05')]),
+    'checkin-weekend'
+  );
+  assert.equal(status.current, 1);
+  assert.equal(status.complete, false);
+
+  status = statusOf(
+    Core.taskStatus([], CATEGORIES, [
+      checkinEvent('2026-12-05'),
+      checkinEvent('2026-12-06')
+    ]),
+    'checkin-weekend'
+  );
+  assert.equal(status.current, 2);
+  assert.equal(status.complete, true);
+});
+
 test('单日五笔领取幂等：同一天 5 笔领取 +20，重复领取不追加', () => {
   const five = entries(5, { date: '2026-12-08' });
   const first = Core.claimTask(five, CATEGORIES, [], 'day-5', '2026-12-08T00:00:00.000Z');
@@ -811,7 +917,7 @@ test('task 事件不改写账本，也不影响签到与皮肤语义', () => {
   assert.equal(Core.checkInStreak(claimed.events, '2026-12-08'), 0);
 });
 
-test('28 个任务的中英文案齐备，领取提示带奖励数字', () => {
+test('33 个任务的中英文案齐备，领取提示带奖励数字', () => {
   ['zh', 'en'].forEach((lang) => {
     Core.TASKS.forEach((task) => {
       assert.equal(typeof Core.MESSAGES[lang]['task.' + task.id + '.name'], 'string');

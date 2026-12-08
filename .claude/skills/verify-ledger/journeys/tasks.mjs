@@ -49,12 +49,12 @@ export async function run(ctx) {
   await ctx.eval("(() => { document.getElementById('tasks-open').click(); return true; })()");
   view = await ctx.snapshot();
   ctx.expect(
-    '任务面板列出 28 个任务，id 与注册表一致',
+    '任务面板列出 33 个任务，id 与注册表一致',
     view.tasksVisible &&
       view.tasksTitle === '任务' &&
-      view.tasks.length === 28 &&
+      view.tasks.length === 33 &&
       view.tasks.map((task) => task.id).join(',') ===
-        'entry-10,entry-50,entry-100,mood-10,weather-10,place-10,checkin-7,category-all,bookkeeper-2,weekend,note-10,big-100,day-3,month-30,days-30,mood-all,weather-all,category-20,checkin-30,shop-1,checkin-100,place-kinds-10,streak-14,weekday-all,year-100,streak-entries-7,bookkeeper-3,day-5',
+        'entry-10,entry-50,entry-100,mood-10,weather-10,place-10,checkin-7,category-all,bookkeeper-2,weekend,note-10,big-100,day-3,month-30,days-30,mood-all,weather-all,category-20,checkin-30,shop-1,checkin-100,place-kinds-10,streak-14,weekday-all,year-100,streak-entries-7,bookkeeper-3,day-5,checkin-3,checkin-21,checkin-50,checkin-month-20,checkin-weekend',
     JSON.stringify(view.tasks.map((task) => task.id))
   );
   ctx.expect(
@@ -85,7 +85,12 @@ export async function run(ctx) {
       taskOf(view, 'year-100').progress === '10/100' &&
       taskOf(view, 'streak-entries-7').progress === '7/7' &&
       taskOf(view, 'bookkeeper-3').progress === '2/3' &&
-      taskOf(view, 'day-5').progress === '3/5',
+      taskOf(view, 'day-5').progress === '3/5' &&
+      taskOf(view, 'checkin-3').progress === '3/3' &&
+      taskOf(view, 'checkin-21').progress === '7/21' &&
+      taskOf(view, 'checkin-50').progress === '7/50' &&
+      taskOf(view, 'checkin-month-20').progress === '7/20' &&
+      taskOf(view, 'checkin-weekend').progress === '2/2',
     JSON.stringify(view.tasks.map((task) => task.id + ':' + task.progress))
   );
   ctx.expect(
@@ -95,6 +100,8 @@ export async function run(ctx) {
       taskOf(view, 'note-10').status === '可领取' &&
       taskOf(view, 'note-10').claimLabel === '领取 +15' &&
       taskOf(view, 'weekday-all').claimLabel === '领取 +20' &&
+      taskOf(view, 'checkin-3').claimLabel === '领取 +10' &&
+      taskOf(view, 'checkin-weekend').claimLabel === '领取 +15' &&
       taskOf(view, 'day-3').status === '可领取' &&
       taskOf(view, 'entry-50').status === '进行中' &&
       taskOf(view, 'entry-50').claimable === false,
@@ -181,6 +188,26 @@ export async function run(ctx) {
   );
   await ctx.frame();
 
+  await ctx.eval(
+    "(() => { document.querySelector('#task-list .task-item[data-task-id=\"checkin-3\"] button[data-action=\"claim\"]').click(); return true; })()"
+  );
+  view = await ctx.snapshot();
+  const checkinEvents = JSON.parse(view.storedPoints).events;
+  const checkinEvent = checkinEvents[checkinEvents.length - 1];
+  ctx.expect(
+    '领取签到起步任务 checkin-3 即时加 10 分并写入 task 事件',
+    view.pointsBalance === '125' &&
+      view.toast.visible &&
+      view.toast.text === '已领取「签到起步」+10 积分' &&
+      checkinEvents.length === 11 &&
+      checkinEvent.id === 'task:checkin-3' &&
+      checkinEvent.type === 'task' &&
+      checkinEvent.task === 'checkin-3' &&
+      checkinEvent.amount === 10,
+    JSON.stringify({ balance: view.pointsBalance, event: checkinEvent })
+  );
+  await ctx.frame();
+
   const repeat = await ctx.eval(`(() => {
     const Core = window.LedgerCore;
     const entries = JSON.parse(localStorage.getItem(Core.STORAGE_KEY)).entries;
@@ -191,7 +218,7 @@ export async function run(ctx) {
   })()`);
   ctx.expect(
     '重复领取无效：状态为 claimed，事件数不变',
-    repeat.status === 'claimed' && repeat.count === 10,
+    repeat.status === 'claimed' && repeat.count === 11,
     JSON.stringify(repeat)
   );
 
@@ -200,14 +227,16 @@ export async function run(ctx) {
   view = await ctx.snapshot();
   ctx.expect(
     '刷新后领取结果与余额保留',
-    view.pointsBalance === '115' &&
+    view.pointsBalance === '125' &&
       taskOf(view, 'entry-10').status === '已领取' &&
       taskOf(view, 'entry-10').claimed === true &&
       taskOf(view, 'entry-10').claimable === false &&
       taskOf(view, 'note-10').status === '已领取' &&
       taskOf(view, 'note-10').claimed === true &&
       taskOf(view, 'weekday-all').status === '已领取' &&
-      taskOf(view, 'weekday-all').claimed === true,
+      taskOf(view, 'weekday-all').claimed === true &&
+      taskOf(view, 'checkin-3').status === '已领取' &&
+      taskOf(view, 'checkin-3').claimed === true,
     JSON.stringify({ balance: view.pointsBalance, status: taskOf(view, 'entry-10').status })
   );
   await ctx.frame();
@@ -238,6 +267,12 @@ export async function run(ctx) {
       taskOf(view, 'streak-entries-7').name === 'Entry streak' &&
       taskOf(view, 'streak-entries-7').progress === '7/7' &&
       taskOf(view, 'bookkeeper-3').name === 'Three keepers' &&
+      taskOf(view, 'checkin-3').name === 'Check-in start' &&
+      taskOf(view, 'checkin-3').status === 'Claimed' &&
+      taskOf(view, 'checkin-21').name === 'Three-week habit' &&
+      taskOf(view, 'checkin-21').progress === '7/21' &&
+      taskOf(view, 'checkin-month-20').name === 'Monthly check-in' &&
+      taskOf(view, 'checkin-weekend').status === 'Ready to claim' &&
       taskOf(view, 'day-5').name === 'Five-a-day' &&
       taskOf(view, 'place-kinds-10').name === 'Ten places' &&
       taskOf(view, 'place-kinds-10').status === 'In progress' &&
