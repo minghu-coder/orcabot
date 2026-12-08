@@ -72,6 +72,13 @@
           aria-haspopup="dialog"
           aria-controls="tasks-dialog"
           data-i18n="points.tasks">任务</button>
+        <button
+          class="btn-checkin btn-garden"
+          id="garden-open"
+          type="button"
+          aria-haspopup="dialog"
+          aria-controls="garden-dialog"
+          data-i18n="garden.open">家园</button>
       </div>
       <div class="total-card" aria-live="polite">
         <span class="total-label" data-i18n="total.label">合计支出</span>
@@ -347,6 +354,29 @@
       <button class="modal-close" id="tasks-close" type="button" data-i18n-aria-label="tasks.close">×</button>
     </div>
     <ul class="task-list" id="task-list"></ul>
+  </section>
+</div>
+
+<div class="modal-backdrop" id="garden-backdrop" hidden>
+  <section
+    class="modal garden-modal"
+    id="garden-dialog"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="garden-title"
+    aria-describedby="garden-hint"
+    tabindex="-1">
+    <div class="modal-header">
+      <div>
+        <h2 id="garden-title" data-i18n="garden.title">家园</h2>
+        <p class="modal-hint" id="garden-hint" data-i18n="garden.hint">用积分买种子，种下后等它成熟再收获。</p>
+      </div>
+      <button class="modal-close" id="garden-close" type="button" data-i18n-aria-label="garden.close">×</button>
+    </div>
+    <h3 class="garden-subtitle" data-i18n="garden.shopTitle">种子商店</h3>
+    <div class="seed-grid" id="garden-seeds"></div>
+    <h3 class="garden-subtitle" data-i18n="garden.plotsTitle">我的花园</h3>
+    <div class="garden-grid" id="garden-plots"></div>
   </section>
 </div>
 

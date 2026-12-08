@@ -775,7 +775,7 @@ select[aria-invalid="true"]:focus {
   position: fixed;
   bottom: 24px;
   left: 50%;
-  z-index: 50;
+  z-index: 90;
   display: flex;
   align-items: center;
   gap: 16px;
@@ -1032,6 +1032,126 @@ select[aria-invalid="true"]:focus {
 
 .btn-claim:hover {
   background: var(--accent-bg-hover);
+}
+
+.btn-garden {
+  border-color: var(--border-strong);
+}
+
+.garden-subtitle {
+  margin: 16px 0 8px;
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+}
+
+.seed-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.seed-card {
+  display: grid;
+  gap: 4px;
+  padding: 10px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.seed-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.seed-name {
+  font-weight: 600;
+  font-size: 0.86rem;
+}
+
+.seed-price {
+  flex: none;
+  color: var(--accent-text);
+  font-size: 0.76rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.seed-meta,
+.seed-reward {
+  color: var(--muted);
+  font-size: 0.72rem;
+}
+
+.btn-plant,
+.btn-harvest {
+  margin-top: 4px;
+  padding: 6px 10px;
+  background: var(--accent-bg-soft);
+  border: 1px solid var(--accent-border-strong);
+  border-radius: 999px;
+  color: var(--accent-text);
+  font: inherit;
+  font-size: 0.74rem;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.btn-plant:hover,
+.btn-harvest:hover {
+  background: var(--accent-bg-hover);
+}
+
+.garden-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.garden-plot {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  min-height: 92px;
+  padding: 10px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.garden-plot.is-ready {
+  border-color: var(--accent-border-strong);
+}
+
+.plot-label {
+  color: var(--faint);
+  font-size: 0.8rem;
+}
+
+.plot-seed {
+  font-weight: 600;
+  font-size: 0.84rem;
+}
+
+.plot-status {
+  color: var(--muted);
+  font-size: 0.72rem;
+}
+
+.plot-progress-track {
+  height: 4px;
+  overflow: hidden;
+  background: var(--surface-strong);
+  border-radius: 999px;
+}
+
+.plot-progress-fill {
+  height: 100%;
+  background: var(--accent);
+  border-radius: inherit;
 }
 
 .modal-backdrop {
@@ -1484,6 +1604,11 @@ select[aria-invalid="true"]:focus {
 
   .skin-grid {
     grid-template-columns: 1fr;
+  }
+
+  .seed-grid,
+  .garden-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 

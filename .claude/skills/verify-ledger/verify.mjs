@@ -132,6 +132,26 @@ const SNAPSHOT_EXPRESSION = `(() => {
         claimed: item.classList.contains('is-claimed')
       };
     }),
+    gardenButtonText: q('garden-open').textContent,
+    gardenVisible: !q('garden-backdrop').hidden,
+    gardenTitle: q('garden-title').textContent,
+    gardenHint: q('garden-hint').textContent,
+    gardenSeeds: Array.from(document.querySelectorAll('#garden-seeds .seed-card')).map((card) => ({
+      id: card.dataset.seed,
+      name: text(card.querySelector('.seed-name')),
+      price: text(card.querySelector('.seed-price')),
+      meta: text(card.querySelector('.seed-meta')),
+      reward: text(card.querySelector('.seed-reward')),
+      plantable: !!card.querySelector('button[data-action="plant"]')
+    })),
+    gardenPlots: Array.from(document.querySelectorAll('#garden-plots .garden-plot')).map((plot) => ({
+      index: Number(plot.dataset.plot),
+      seed: plot.dataset.seed || '',
+      empty: plot.classList.contains('is-empty'),
+      ready: plot.classList.contains('is-ready'),
+      status: text(plot.querySelector('.plot-status')),
+      harvestable: !!plot.querySelector('button[data-action="harvest"]')
+    })),
     storedLang: localStorage.getItem(window.LedgerCore.LANG_STORAGE_KEY),
     lang: document.documentElement.lang || '',
     langCards: Array.from(document.querySelectorAll('#lang-list .lang-option')).map((card) => ({

@@ -236,7 +236,27 @@ const SNAPSHOT_EXPRESSION = `(() => {
         claimLabel: claim ? claim.textContent : '',
         claimed: item.classList.contains('is-claimed')
       };
-    })
+    }),
+    gardenButtonText: document.getElementById('garden-open').textContent,
+    gardenVisible: !document.getElementById('garden-backdrop').hidden,
+    gardenTitle: document.getElementById('garden-title').textContent,
+    gardenHint: document.getElementById('garden-hint').textContent,
+    gardenSeeds: Array.from(document.querySelectorAll('#garden-seeds .seed-card')).map((card) => ({
+      id: card.dataset.seed,
+      name: card.querySelector('.seed-name').textContent,
+      price: card.querySelector('.seed-price').textContent,
+      meta: card.querySelector('.seed-meta').textContent,
+      reward: card.querySelector('.seed-reward').textContent,
+      plantable: !!card.querySelector('button[data-action="plant"]')
+    })),
+    gardenPlots: Array.from(document.querySelectorAll('#garden-plots .garden-plot')).map((plot) => ({
+      index: Number(plot.dataset.plot),
+      seed: plot.dataset.seed || '',
+      empty: plot.classList.contains('is-empty'),
+      ready: plot.classList.contains('is-ready'),
+      status: plot.querySelector('.plot-status') ? plot.querySelector('.plot-status').textContent : '',
+      harvestable: !!plot.querySelector('button[data-action="harvest"]')
+    }))
   };
 })()`;
 
@@ -4310,6 +4330,211 @@ async function main() {
       localStorage.removeItem(window.LedgerCore.STORAGE_KEY);
       localStorage.removeItem(window.LedgerCore.CATEGORY_STORAGE_KEY);
       localStorage.removeItem(window.LedgerCore.BOOKKEEPER_STORAGE_KEY);
+      localStorage.removeItem(window.LedgerCore.POINTS_STORAGE_KEY);
+      localStorage.removeItem(window.LedgerCore.LANG_STORAGE_KEY);
+      return true;
+    })()`);
+    await reloadPage(cdp);
+
+    await cdp.evaluate(`(() => {
+      const Core = window.LedgerCore;
+      localStorage.removeItem(Core.STORAGE_KEY);
+      localStorage.removeItem(Core.CATEGORY_STORAGE_KEY);
+      localStorage.removeItem(Core.BOOKKEEPER_STORAGE_KEY);
+      localStorage.removeItem(Core.SKIN_STORAGE_KEY);
+      localStorage.removeItem(Core.LANG_STORAGE_KEY);
+      localStorage.setItem(
+        Core.POINTS_STORAGE_KEY,
+        JSON.stringify({
+          version: 1,
+          events: [{ id: 'checkin:2026-12-08', type: 'checkin', amount: 100, at: '' }]
+        })
+      );
+      return true;
+    })()`);
+    await reloadPage(cdp);
+
+    await cdp.evaluate("(() => { document.getElementById('garden-open').click(); return true; })()");
+    const gardenView = await snapshot(cdp);
+    check(
+      '家园入口打开面板，种子商店 6 种、地块 6 块',
+      gardenView.gardenVisible &&
+        gardenView.gardenButtonText === '家园' &&
+        gardenView.gardenTitle === '家园' &&
+        gardenView.gardenSeeds.length === 6 &&
+        gardenView.gardenSeeds.map((seed) => seed.id).join(',') ===
+          'grass,wildflower,sunflower,tree,cactus,clover' &&
+        gardenView.gardenSeeds[0].price === '20 积分' &&
+        gardenView.gardenSeeds[0].reward === '收获 +15' &&
+        gardenView.gardenPlots.length === 6 &&
+        gardenView.gardenPlots.every((plot) => plot.empty),
+      JSON.stringify({
+        seeds: gardenView.gardenSeeds.map((seed) => seed.id),
+        plots: gardenView.gardenPlots.length
+      })
+    );
+
+    await cdp.evaluate(
+      "(() => { document.querySelector('#garden-seeds .seed-card[data-seed=\"grass\"] button[data-action=\"plant\"]').click(); return true; })()"
+    );
+    const plantedView = await snapshot(cdp);
+    check(
+      '种下小草扣 20 积分并占用第一块地',
+      plantedView.pointsBalance === '80' &&
+        plantedView.toastVisible &&
+        plantedView.toastText === '已种下「小草」' &&
+        plantedView.gardenPlots[0].seed === 'grass' &&
+        plantedView.gardenPlots[0].empty === false &&
+        plantedView.gardenPlots[0].ready === false &&
+        plantedView.gardenPlots[0].status.indexOf('还剩') === 0 &&
+        gardenView.pointsBalance === '100',
+      JSON.stringify({
+        balance: plantedView.pointsBalance,
+        plot0: plantedView.gardenPlots[0]
+      })
+    );
+
+    await cdp.evaluate(
+      "(() => { document.querySelector('#garden-seeds .seed-card[data-seed=\"clover\"] button[data-action=\"plant\"]').click(); return true; })()"
+    );
+    const poorView = await snapshot(cdp);
+    check(
+      '积分不足时提示且不扣分、不写事件',
+      poorView.pointsBalance === '80' &&
+        poorView.toastVisible &&
+        poorView.toastText === '积分不足，种下「四叶草」需要 400 积分' &&
+        JSON.parse(poorView.pointsStored).events.length === 2,
+      JSON.stringify({ balance: poorView.pointsBalance, toast: poorView.toastText })
+    );
+
+    const toastLayer = await cdp.evaluate(`(() => {
+      const toast = document.querySelector('.toast');
+      const backdrop = document.querySelector('.modal-backdrop:not([hidden])');
+      const rect = toast.getBoundingClientRect();
+      const top = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+      return {
+        toastZ: Number(getComputedStyle(toast).zIndex),
+        modalZ: backdrop ? Number(getComputedStyle(backdrop).zIndex) : 0,
+        topmost: !!top && toast.contains(top)
+      };
+    })()`);
+    check(
+      '家园面板打开时提示 toast 呈现在模态层之上可见',
+      toastLayer.topmost && toastLayer.toastZ > toastLayer.modalZ,
+      JSON.stringify(toastLayer)
+    );
+
+    await cdp.evaluate(`(() => {
+      const Core = window.LedgerCore;
+      const stored = JSON.parse(localStorage.getItem(Core.POINTS_STORAGE_KEY));
+      stored.events.forEach((event) => {
+        if (event.type === 'plant') {
+          event.at = new Date(Date.now() - 120000).toISOString();
+        }
+      });
+      localStorage.setItem(Core.POINTS_STORAGE_KEY, JSON.stringify(stored));
+      return true;
+    })()`);
+    await reloadPage(cdp);
+    await cdp.evaluate("(() => { document.getElementById('garden-open').click(); return true; })()");
+    const ripeView = await snapshot(cdp);
+    check(
+      '回填时间后小草成熟可收获',
+      ripeView.gardenPlots[0].ready &&
+        ripeView.gardenPlots[0].harvestable &&
+        ripeView.gardenPlots[0].status === '可收获' &&
+        ripeView.pointsBalance === '80',
+      JSON.stringify(ripeView.gardenPlots[0])
+    );
+
+    await cdp.evaluate(
+      "(() => { document.querySelector('#garden-plots .garden-plot[data-plot=\"0\"] button[data-action=\"harvest\"]').click(); return true; })()"
+    );
+    const harvestedView = await snapshot(cdp);
+    const gardenEvents = JSON.parse(harvestedView.pointsStored).events;
+    const harvestEvent = gardenEvents[gardenEvents.length - 1];
+    check(
+      '收获小草加 15 积分、清空地块并写入 harvest 事件',
+      harvestedView.pointsBalance === '95' &&
+        harvestedView.toastVisible &&
+        harvestedView.toastText === '已收获「小草」，获得 15 积分' &&
+        harvestedView.gardenPlots[0].empty &&
+        gardenEvents.length === 3 &&
+        harvestEvent.id === 'harvest:1' &&
+        harvestEvent.type === 'harvest' &&
+        harvestEvent.seed === 'grass' &&
+        harvestEvent.plot === 0 &&
+        harvestEvent.amount === 15,
+      JSON.stringify({ balance: harvestedView.pointsBalance, event: harvestEvent })
+    );
+
+    await reloadPage(cdp);
+    await cdp.evaluate("(() => { document.getElementById('garden-open').click(); return true; })()");
+    const gardenReloaded = await snapshot(cdp);
+    check(
+      '刷新后家园积分与地块状态保留',
+      gardenReloaded.pointsBalance === '95' &&
+        gardenReloaded.gardenPlots[0].empty &&
+        JSON.parse(gardenReloaded.pointsStored).events.length === 3,
+      JSON.stringify({
+        balance: gardenReloaded.pointsBalance,
+        plot0: gardenReloaded.gardenPlots[0]
+      })
+    );
+
+    await cdp.evaluate(`(() => {
+      localStorage.setItem(window.LedgerCore.LANG_STORAGE_KEY, JSON.stringify({ version: 1, lang: 'en' }));
+      return true;
+    })()`);
+    await reloadPage(cdp);
+    const gardenEnglishClosed = await snapshot(cdp);
+    await cdp.evaluate("(() => { document.getElementById('garden-open').click(); return true; })()");
+    const gardenEnglish = await snapshot(cdp);
+    check(
+      '英文界面家园与种子文案同步翻译',
+      gardenEnglishClosed.gardenButtonText === 'Garden' &&
+        gardenEnglish.gardenTitle === 'Garden' &&
+        gardenEnglish.gardenSeeds[0].name === 'Grass' &&
+        gardenEnglish.gardenSeeds[0].price === '20 points' &&
+        gardenEnglish.gardenSeeds[0].reward === 'Harvest +15',
+      JSON.stringify({
+        button: gardenEnglishClosed.gardenButtonText,
+        title: gardenEnglish.gardenTitle,
+        seed: gardenEnglish.gardenSeeds[0]
+      })
+    );
+
+    await cdp.send('Emulation.setDeviceMetricsOverride', {
+      width: 420,
+      height: 900,
+      deviceScaleFactor: 1,
+      mobile: true
+    });
+    const gardenMobile = await cdp.evaluate(`(() => {
+      const seed = document.querySelector('#garden-seeds .seed-card');
+      const plot = document.querySelector('#garden-plots .garden-plot');
+      const dialog = document.getElementById('garden-dialog');
+      return {
+        visible: !document.getElementById('garden-backdrop').hidden,
+        viewport: window.innerWidth,
+        scrollWidth: document.documentElement.scrollWidth,
+        seedWidth: seed ? Math.round(seed.getBoundingClientRect().width) : 0,
+        plotWidth: plot ? Math.round(plot.getBoundingClientRect().width) : 0,
+        dialogScrolls: dialog.scrollHeight > dialog.clientHeight
+      };
+    })()`);
+    check(
+      '#garden 420px 移动端家园可用且无横向溢出',
+      gardenMobile.visible &&
+        gardenMobile.viewport <= 420 &&
+        gardenMobile.seedWidth > 0 &&
+        gardenMobile.plotWidth > 0 &&
+        gardenMobile.scrollWidth <= 421,
+      JSON.stringify(gardenMobile)
+    );
+    await cdp.send('Emulation.clearDeviceMetricsOverride');
+
+    await cdp.evaluate(`(() => {
       localStorage.removeItem(window.LedgerCore.POINTS_STORAGE_KEY);
       localStorage.removeItem(window.LedgerCore.LANG_STORAGE_KEY);
       return true;

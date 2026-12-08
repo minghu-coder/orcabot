@@ -11,6 +11,7 @@
 | 删除与撤销 | [delete-undo.md](delete-undo.md) | 逐笔删除，8 秒内可撤销，合计与统计同步 |
 | 签到积分 | [points-checkin.md](points-checkin.md) | 每日签到 +10 积分，连续天数统计，事件日志持久化，重复签到不加分 |
 | 任务系统 | [tasks.md](tasks.md) | 28 个固定任务，进度从账本与积分日志派生，完成后手动领取积分 |
+| 家园 | [garden.md](garden.md) | 6 块地种花草，种子用积分购买，成熟后收获返还少量积分 |
 | 皮肤与商店 | [settings-skins.md](settings-skins.md) | 设置弹窗里用积分兑换四套皮肤，解锁后即时生效、刷新保留、回退与提示 |
 | 语言 | [settings-lang.md](settings-lang.md) | 设置弹窗里切换中文/English，即时生效、刷新保留、坏配置回退中文 |
 

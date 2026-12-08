@@ -1649,6 +1649,33 @@
       'task.bookkeeper-3.description': '至少 3 个记账人各有记录',
       'task.day-5.name': '单日五笔',
       'task.day-5.description': '同一天记录满 5 笔',
+      'garden.open': '家园',
+      'garden.title': '家园',
+      'garden.hint': '用积分买种子，种下后等它成熟再收获。',
+      'garden.close': '关闭家园',
+      'garden.shopTitle': '种子商店',
+      'garden.plotsTitle': '我的花园',
+      'garden.plant': '种下',
+      'garden.planted': '已种下「{name}」',
+      'garden.insufficient': '积分不足，种下「{name}」需要 {price} 积分',
+      'garden.occupied': '没有空地块了，先收获成熟的植物吧',
+      'garden.harvest': '收获',
+      'garden.harvested': '已收获「{name}」，获得 {points} 积分',
+      'garden.growing': '还没成熟，再等一会儿',
+      'garden.empty': '这块地还没有植物',
+      'garden.emptyPlot': '空地',
+      'garden.ready': '可收获',
+      'garden.remaining': '还剩 {time}',
+      'garden.time': '{minutes} 分 {seconds} 秒',
+      'garden.timeSeconds': '{seconds} 秒',
+      'garden.price': '{price} 积分',
+      'garden.reward': '收获 +{points}',
+      'seed.grass.name': '小草',
+      'seed.wildflower.name': '野花',
+      'seed.sunflower.name': '向日葵',
+      'seed.tree.name': '小树',
+      'seed.cactus.name': '仙人掌',
+      'seed.clover.name': '四叶草',
       'shop.locked': '需要 {price} 积分兑换',
       'shop.owned': '已拥有',
       'lang.listLabel': '语言列表',
@@ -1898,6 +1925,33 @@
       'task.bookkeeper-3.description': 'Have entries from at least 3 bookkeepers',
       'task.day-5.name': 'Five-a-day',
       'task.day-5.description': 'Record 5 entries on the same day',
+      'garden.open': 'Garden',
+      'garden.title': 'Garden',
+      'garden.hint': 'Buy seeds with points, plant them, and harvest when ripe.',
+      'garden.close': 'Close garden',
+      'garden.shopTitle': 'Seed shop',
+      'garden.plotsTitle': 'My garden',
+      'garden.plant': 'Plant',
+      'garden.planted': 'Planted "{name}"',
+      'garden.insufficient': 'Not enough points: planting "{name}" costs {price}',
+      'garden.occupied': 'No empty plot left; harvest a ripe plant first',
+      'garden.harvest': 'Harvest',
+      'garden.harvested': 'Harvested "{name}" for {points} points',
+      'garden.growing': 'Not ripe yet, wait a little longer',
+      'garden.empty': 'This plot is empty',
+      'garden.emptyPlot': 'Empty',
+      'garden.ready': 'Ready',
+      'garden.remaining': '{time} left',
+      'garden.time': '{minutes}m {seconds}s',
+      'garden.timeSeconds': '{seconds}s',
+      'garden.price': '{price} points',
+      'garden.reward': 'Harvest +{points}',
+      'seed.grass.name': 'Grass',
+      'seed.wildflower.name': 'Wildflower',
+      'seed.sunflower.name': 'Sunflower',
+      'seed.tree.name': 'Sapling',
+      'seed.cactus.name': 'Cactus',
+      'seed.clover.name': 'Clover',
       'shop.locked': 'Unlock for {price} points',
       'shop.owned': 'Owned',
       'lang.listLabel': 'Language list',
@@ -2475,6 +2529,32 @@
       }
       return { id: id, type: 'task', task: task.id, amount: task.reward, at: at };
     }
+    if (raw.type === 'plant') {
+      var seed = seedInfo(raw.seed);
+      if (
+        !seed ||
+        !Number.isInteger(raw.plot) ||
+        raw.plot < 0 ||
+        raw.plot >= PLOT_COUNT ||
+        raw.amount !== -seed.price
+      ) {
+        return null;
+      }
+      return { id: id, type: 'plant', seed: seed.id, plot: raw.plot, amount: -seed.price, at: at };
+    }
+    if (raw.type === 'harvest') {
+      var grown = seedInfo(raw.seed);
+      if (
+        !grown ||
+        !Number.isInteger(raw.plot) ||
+        raw.plot < 0 ||
+        raw.plot >= PLOT_COUNT ||
+        raw.amount !== grown.reward
+      ) {
+        return null;
+      }
+      return { id: id, type: 'harvest', seed: grown.id, plot: raw.plot, amount: grown.reward, at: at };
+    }
     return null;
   }
 
@@ -2666,6 +2746,169 @@
       skin: value,
       amount: -price,
       at: typeof at === 'string' ? at : ''
+    };
+    return { status: 'ok', events: list.concat([event]), event: event };
+  }
+
+  var PLOT_COUNT = 6;
+
+  var SEEDS = Object.freeze([
+    Object.freeze({ id: 'grass', price: 20, growMs: 60 * 1000, reward: 15 }),
+    Object.freeze({ id: 'wildflower', price: 40, growMs: 5 * 60 * 1000, reward: 30 }),
+    Object.freeze({ id: 'sunflower', price: 80, growMs: 10 * 60 * 1000, reward: 60 }),
+    Object.freeze({ id: 'tree', price: 150, growMs: 20 * 60 * 1000, reward: 110 }),
+    Object.freeze({ id: 'cactus', price: 240, growMs: 35 * 60 * 1000, reward: 180 }),
+    Object.freeze({ id: 'clover', price: 400, growMs: 60 * 60 * 1000, reward: 320 })
+  ]);
+  var SEED_VALUES = Object.freeze(
+    SEEDS.map(function (seed) {
+      return seed.id;
+    })
+  );
+
+  function seedInfo(id) {
+    if (typeof id !== 'string' || id === '') {
+      return null;
+    }
+    for (var i = 0; i < SEEDS.length; i++) {
+      if (SEEDS[i].id === id) {
+        return SEEDS[i];
+      }
+    }
+    return null;
+  }
+
+  function toMillis(now) {
+    if (now instanceof Date) {
+      return isNaN(now.getTime()) ? null : now.getTime();
+    }
+    if (typeof now === 'string' || typeof now === 'number') {
+      var parsed = new Date(now).getTime();
+      return isNaN(parsed) ? null : parsed;
+    }
+    return null;
+  }
+
+  function gardenPlants(events) {
+    var plots = [];
+    for (var p = 0; p < PLOT_COUNT; p++) {
+      plots.push(null);
+    }
+    var list = Array.isArray(events) ? events : [];
+    for (var i = 0; i < list.length; i++) {
+      var event = list[i];
+      if (!event) {
+        continue;
+      }
+      var seed = seedInfo(event.seed);
+      if (!seed || !Number.isInteger(event.plot) || event.plot < 0 || event.plot >= PLOT_COUNT) {
+        continue;
+      }
+      if (event.type === 'plant') {
+        plots[event.plot] = {
+          id: event.id,
+          seed: event.seed,
+          plot: event.plot,
+          plantedAt: event.at
+        };
+      } else if (event.type === 'harvest' && plots[event.plot]) {
+        if (plots[event.plot].seed === event.seed) {
+          plots[event.plot] = null;
+        }
+      }
+    }
+    return plots;
+  }
+
+  function gardenState(events, now) {
+    var planted = gardenPlants(events);
+    var nowMs = toMillis(now);
+    var plots = [];
+    for (var p = 0; p < PLOT_COUNT; p++) {
+      var plant = planted[p];
+      if (!plant) {
+        plots.push({ index: p, plant: null });
+        continue;
+      }
+      var seed = seedInfo(plant.seed);
+      var plantedMs = toMillis(plant.plantedAt);
+      var elapsed = plantedMs === null || nowMs === null ? 0 : nowMs - plantedMs;
+      var mature = nowMs !== null && plantedMs !== null && elapsed >= seed.growMs;
+      var remaining = Math.max(0, seed.growMs - elapsed);
+      plots.push({
+        index: p,
+        plant: {
+          id: plant.id,
+          seed: plant.seed,
+          plot: p,
+          plantedAt: plant.plantedAt,
+          mature: mature,
+          remainingMs: mature ? 0 : remaining,
+          progress: mature ? 1 : Math.min(1, Math.max(0, elapsed / seed.growMs))
+        }
+      });
+    }
+    return { plots: plots };
+  }
+
+  function plantSeed(events, seedId, plot, now) {
+    var list = Array.isArray(events) ? events : [];
+    var seed = seedInfo(seedId);
+    var nowMs = toMillis(now);
+    if (!seed || !Number.isInteger(plot) || plot < 0 || plot >= PLOT_COUNT || nowMs === null) {
+      return { status: 'invalid', events: list };
+    }
+    if (gardenPlants(list)[plot]) {
+      return { status: 'occupied', events: list };
+    }
+    if (pointsBalance(list) < seed.price) {
+      return { status: 'insufficient', events: list };
+    }
+    var count = 0;
+    for (var i = 0; i < list.length; i++) {
+      if (list[i] && list[i].type === 'plant') {
+        count += 1;
+      }
+    }
+    var event = {
+      id: 'plant:' + (count + 1),
+      type: 'plant',
+      seed: seed.id,
+      plot: plot,
+      amount: -seed.price,
+      at: new Date(nowMs).toISOString()
+    };
+    return { status: 'ok', events: list.concat([event]), event: event };
+  }
+
+  function harvestSeed(events, plot, now) {
+    var list = Array.isArray(events) ? events : [];
+    var nowMs = toMillis(now);
+    if (!Number.isInteger(plot) || plot < 0 || plot >= PLOT_COUNT || nowMs === null) {
+      return { status: 'invalid', events: list };
+    }
+    var plant = gardenPlants(list)[plot];
+    if (!plant) {
+      return { status: 'empty', events: list };
+    }
+    var seed = seedInfo(plant.seed);
+    var plantedMs = toMillis(plant.plantedAt);
+    if (plantedMs === null || nowMs - plantedMs < seed.growMs) {
+      return { status: 'growing', events: list };
+    }
+    var count = 0;
+    for (var i = 0; i < list.length; i++) {
+      if (list[i] && list[i].type === 'harvest') {
+        count += 1;
+      }
+    }
+    var event = {
+      id: 'harvest:' + (count + 1),
+      type: 'harvest',
+      seed: seed.id,
+      plot: plot,
+      amount: seed.reward,
+      at: new Date(nowMs).toISOString()
     };
     return { status: 'ok', events: list.concat([event]), event: event };
   }
@@ -3666,6 +3909,13 @@
     checkInStreak: checkInStreak,
     checkIn: checkIn,
     redeemSkin: redeemSkin,
+    PLOT_COUNT: PLOT_COUNT,
+    SEEDS: SEEDS,
+    SEED_VALUES: SEED_VALUES,
+    seedInfo: seedInfo,
+    gardenState: gardenState,
+    plantSeed: plantSeed,
+    harvestSeed: harvestSeed,
     TASKS: TASKS,
     TASK_VALUES: TASK_VALUES,
     taskInfo: taskInfo,
