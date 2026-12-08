@@ -256,6 +256,14 @@
         data-i18n="tabs.bookkeepers">记账人</button>
       <button
         class="settings-tab"
+        id="tab-tasks"
+        type="button"
+        role="tab"
+        aria-selected="false"
+        aria-controls="task-panel"
+        data-i18n="tabs.tasks">任务</button>
+      <button
+        class="settings-tab"
         id="tab-skins"
         type="button"
         role="tab"
@@ -310,6 +318,11 @@
       </form>
 
       <ul class="category-list bookkeeper-list" id="bookkeeper-list"></ul>
+    </div>
+
+    <div id="task-panel" role="tabpanel" aria-labelledby="tab-tasks" hidden>
+      <!-- 任务行由 app.js 依据 Core.TASK_DEFS 与记录推导，避免与核心清单重复维护。 -->
+      <ul class="category-list task-list" id="task-list"></ul>
     </div>
 
     <div id="skin-panel" role="tabpanel" aria-labelledby="tab-skins" hidden>

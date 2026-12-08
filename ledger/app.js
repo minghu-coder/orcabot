@@ -102,12 +102,15 @@
     settingsHint: document.getElementById('settings-hint'),
     tabCategories: document.getElementById('tab-categories'),
     tabBookkeepers: document.getElementById('tab-bookkeepers'),
+    tabTasks: document.getElementById('tab-tasks'),
     tabSkins: document.getElementById('tab-skins'),
     tabLang: document.getElementById('tab-lang'),
     categoryPanel: document.getElementById('category-panel'),
     bookkeeperPanel: document.getElementById('bookkeeper-panel'),
+    taskPanel: document.getElementById('task-panel'),
     skinPanel: document.getElementById('skin-panel'),
     langPanel: document.getElementById('lang-panel'),
+    taskList: document.getElementById('task-list'),
     skinList: document.getElementById('skin-list'),
     langList: document.getElementById('lang-list'),
     categoryAddForm: document.getElementById('category-add-form'),
@@ -409,6 +412,79 @@
     showToast(msg('toast.checkIn', { points: Core.CHECKIN_POINTS }), null);
   }
 
+  /**
+   * 任务面板：一行一个任务，进度条宽度来自 current/target。
+   * 已完成状态只从积分日志推导，所以重开设置、刷新页面都一致。
+   */
+  function renderTasks() {
+    var tasks = Core.tasksProgress(state.entries, state.pointsEvents);
+    elements.taskList.textContent = '';
+    tasks.forEach(function (task) {
+      var percent = Math.round((task.current / task.target) * 100);
+      var row = el('li', 'task-row');
+      row.dataset.task = task.id;
+      row.classList.toggle('is-done', task.done);
+
+      var main = el('div', 'task-row-main');
+      main.appendChild(el('span', 'task-name', msg('task.' + task.id + '.name')));
+      main.appendChild(el('span', 'task-desc', msg('task.' + task.id + '.desc')));
+      main.appendChild(el('span', 'task-reward', msg('tasks.reward', { points: task.points })));
+      if (task.done) {
+        main.appendChild(el('span', 'task-badge', msg('tasks.done')));
+      }
+
+      var progress = el('div', 'task-progress');
+      progress.setAttribute('role', 'progressbar');
+      progress.setAttribute('aria-valuemin', '0');
+      progress.setAttribute('aria-valuemax', String(task.target));
+      progress.setAttribute('aria-valuenow', String(task.current));
+      var fill = el('span', 'task-progress-fill');
+      fill.style.width = percent + '%';
+      progress.appendChild(fill);
+
+      var meta = el('div', 'task-meta');
+      meta.appendChild(progress);
+      meta.appendChild(el('span', 'task-progress-text', task.current + '/' + task.target));
+
+      row.appendChild(main);
+      row.appendChild(meta);
+      elements.taskList.appendChild(row);
+    });
+  }
+
+  /**
+   * 任务自动发奖：达标的补一条日志，先落盘再改内存。
+   * 写盘失败只留横幅提示，不改 state，避免内存与存储分叉。
+   */
+  function evaluateTasks() {
+    var result = Core.applyTaskCompletions(
+      state.pointsEvents,
+      state.entries,
+      new Date().toISOString()
+    );
+    if (result.status !== 'ok' || !persistPoints(result.events)) {
+      return;
+    }
+    state.pointsEvents = result.events;
+    renderPoints();
+    renderTasks();
+    var points = 0;
+    result.completed.forEach(function (task) {
+      points += task.points;
+    });
+    if (result.completed.length === 1) {
+      showToast(
+        msg('toast.taskDone', {
+          name: msg('task.' + result.completed[0].id + '.name'),
+          points: points
+        }),
+        null
+      );
+      return;
+    }
+    showToast(msg('toast.tasksDone', { count: result.completed.length, points: points }), null);
+  }
+
   function renderLangList() {
     elements.langList.textContent = '';
     Core.LANGS.forEach(function (lang) {
@@ -458,6 +534,7 @@
     renderBookkeeperList();
     renderSkinList();
     renderLangList();
+    renderTasks();
     renderPoints();
     renderCategorySelect();
     renderFilterOptions();
@@ -845,22 +922,28 @@
 
   function switchSettingsTab(tab, options) {
     state.settingsTab =
-      tab === 'bookkeepers' || tab === 'skins' || tab === 'lang' ? tab : 'categories';
+      tab === 'bookkeepers' || tab === 'tasks' || tab === 'skins' || tab === 'lang'
+        ? tab
+        : 'categories';
     var showCategories = state.settingsTab === 'categories';
     var showBookkeepers = state.settingsTab === 'bookkeepers';
+    var showTasks = state.settingsTab === 'tasks';
     var showSkins = state.settingsTab === 'skins';
     var showLang = state.settingsTab === 'lang';
 
     elements.tabCategories.classList.toggle('is-active', showCategories);
     elements.tabBookkeepers.classList.toggle('is-active', showBookkeepers);
+    elements.tabTasks.classList.toggle('is-active', showTasks);
     elements.tabSkins.classList.toggle('is-active', showSkins);
     elements.tabLang.classList.toggle('is-active', showLang);
     elements.tabCategories.setAttribute('aria-selected', showCategories ? 'true' : 'false');
     elements.tabBookkeepers.setAttribute('aria-selected', showBookkeepers ? 'true' : 'false');
+    elements.tabTasks.setAttribute('aria-selected', showTasks ? 'true' : 'false');
     elements.tabSkins.setAttribute('aria-selected', showSkins ? 'true' : 'false');
     elements.tabLang.setAttribute('aria-selected', showLang ? 'true' : 'false');
     elements.categoryPanel.hidden = !showCategories;
     elements.bookkeeperPanel.hidden = !showBookkeepers;
+    elements.taskPanel.hidden = !showTasks;
     elements.skinPanel.hidden = !showSkins;
     elements.langPanel.hidden = !showLang;
 
@@ -870,6 +953,10 @@
       if (!options || options.moveFocus !== false) {
         elements.newBookkeeper.focus();
       }
+    } else if (showTasks) {
+      elements.settingsTitle.textContent = msg('settings.tasksTitle');
+      elements.settingsHint.textContent = msg('settings.tasksHint');
+      renderTasks();
     } else if (showSkins) {
       elements.settingsTitle.textContent = msg('settings.skinsTitle');
       elements.settingsHint.textContent = msg('settings.skinsHint');
@@ -1504,6 +1591,7 @@
     persist();
     render();
     showToast(msg('entry.restored'), null);
+    evaluateTasks();
   }
 
   function handleSubmit(event) {
@@ -1610,6 +1698,7 @@
       msg('entry.added', { category: entry.category, amount: '¥' + Core.formatCents(entry.amount) }),
       null
     );
+    evaluateTasks();
   }
 
   function refreshStorageWarning(loaded, loadedCategories, loadedBookkeepers, loadedSkin, loadedLang, loadedPoints) {
@@ -1778,6 +1867,11 @@
     var loadedPoints = Core.loadPoints(state.storage);
     state.pointsEvents = loadedPoints.events;
 
+    // 已有记录在首次加载时补发任务积分。积分日志读不出来时跳过：写入会用干净日志覆盖原始坏数据。
+    if (!loadedPoints.issue) {
+      evaluateTasks();
+    }
+
     renderAll();
     refreshStorageWarning(loaded, loadedCategories, loadedBookkeepers, loadedSkin, loadedLang, loadedPoints);
 
@@ -1811,6 +1905,9 @@
     });
     elements.tabBookkeepers.addEventListener('click', function () {
       switchSettingsTab('bookkeepers');
+    });
+    elements.tabTasks.addEventListener('click', function () {
+      switchSettingsTab('tasks');
     });
     elements.tabSkins.addEventListener('click', function () {
       switchSettingsTab('skins');

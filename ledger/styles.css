@@ -1255,6 +1255,104 @@ select[aria-invalid="true"]:focus {
   letter-spacing: 0.08em;
 }
 
+/* ---------- 任务成就 ---------- */
+
+.task-row {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  background: var(--surface);
+  border: 1px solid var(--border-soft);
+  border-radius: 12px;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.task-row.is-done {
+  background: var(--accent-bg-soft);
+  border-color: var(--accent-border-soft);
+}
+
+.task-row-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  min-width: 0;
+}
+
+.task-name {
+  font-size: 0.84rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.task-reward {
+  margin-left: auto;
+  color: var(--accent-text);
+  font-size: 0.72rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.task-badge {
+  display: none;
+  padding: 1px 6px;
+  background: var(--tab-active-bg);
+  border-radius: 999px;
+  color: var(--accent-text);
+  font-size: 0.64rem;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  white-space: nowrap;
+}
+
+.task-row.is-done .task-badge {
+  display: inline;
+}
+
+.task-desc {
+  flex-basis: 100%;
+  order: 3;
+  color: var(--faint);
+  font-size: 0.72rem;
+  line-height: 1.4;
+}
+
+.task-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.task-progress {
+  flex: 1;
+  height: 6px;
+  overflow: hidden;
+  background: var(--surface-strong);
+  border: 1px solid var(--border-soft);
+  border-radius: 999px;
+}
+
+.task-progress-fill {
+  display: block;
+  width: 0;
+  height: 100%;
+  background: var(--accent);
+  border-radius: 999px;
+  transition: width 0.2s ease;
+}
+
+.task-row.is-done .task-progress-fill {
+  background: var(--accent-strong);
+}
+
+.task-progress-text {
+  color: var(--muted);
+  font-size: 0.7rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 /* ---------- 明细筛选 ---------- */
 
 .list-tools {
